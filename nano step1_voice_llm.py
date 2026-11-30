@@ -64,7 +64,6 @@ LANGUAGES = {
             "การฝึกตนให้มีศีล สมาธิ และปัญญา เพื่อคลายความเร่าร้อนในใจ "
             "และการละเว้นความชั่ว ทำความดี และทำจิตใจให้บริสุทธิ์ผ่องใสครับ"
         ),
-        "mode_announcement": "ถามได้เลยครับ",
         "exit_phrases": ("หยุด", "เลิก", "ปิดระบบ"),
         "shutdown": "ปิดโปรแกรมแล้วครับ สวัสดีครับ",
     },
@@ -106,7 +105,6 @@ LANGUAGES = {
             "cultivating virtue, concentration, and wisdom to calm inner heat, "
             "and avoiding evil, doing good, and purifying the mind."
         ),
-        "mode_announcement": "English mode is on. Please ask me a question.",
         "exit_phrases": ("stop", "exit", "shutdown"),
         "shutdown": "Shutting down. Goodbye.",
     },
@@ -170,8 +168,16 @@ def ask_llm(prompt_text, language_code):
     print("🧠 กำลังคิดคำตอบ...")
     language = LANGUAGES[language_code]
     normalized = prompt_text.casefold()
-    if any(word in normalized for word in ("สิ่งที่ต้องได้", "โปรเจค", "คู่มือ", "deliverable", "project")):
+    if any(word in normalized for word in ("หลักธรรม", "สรุปธรรมะ", "ธรรมะทั้งหมด", "dhamma", "project")):
         return language["project_summary"]
+    if any(word in normalized for word in ("ชุดที่ 1", "ชุดที่หนึ่ง", "สติ", "set 1", "guide 1")):
+        return language["teaching_guide_1"]
+    if any(word in normalized for word in ("ชุดที่ 2", "ชุดที่สอง", "ปล่อยวาง", "เมตตา", "set 2", "guide 2")):
+        return language["teaching_guide_2"]
+    if any(word in normalized for word in ("ชุดที่ 3", "ชุดที่สาม", "กตัญญู", "ขันติ", "set 3", "guide 3")):
+        return language["teaching_guide_3"]
+    if any(word in normalized for word in ("ชุดที่ 4", "ชุดที่สี่", "ดับทุกข์", "อริยสัจ", "set 4", "guide 4")):
+        return language["teaching_guide_4"]
     res = ollama.chat(
         model=MODEL_NAME,
         messages=[
@@ -272,7 +278,12 @@ def speak_project_material(language_code, revision):
     if summary and revision == shared["language_revision"]:
         speak(summary, language_code, revision)
 
-    for guide_key in ("teaching_guide_1", "teaching_guide_2"):
+    for guide_key in (
+        "teaching_guide_1",
+        "teaching_guide_2",
+        "teaching_guide_3",
+        "teaching_guide_4",
+    ):
         guide = language.get(guide_key)
         if not guide or revision != shared["language_revision"]:
             break
@@ -280,10 +291,7 @@ def speak_project_material(language_code, revision):
 
 def announce_language(language_code, revision):
     try:
-        announcement = LANGUAGES[language_code]["mode_announcement"]
-        if announcement:
-            speak(announcement, language_code, revision)
-        if language_code == "en" and revision == shared["language_revision"]:
+        if revision == shared["language_revision"]:
             speak_project_material(language_code, revision)
     finally:
         with announcement_condition:

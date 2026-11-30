@@ -64,7 +64,6 @@ LANGUAGES = {
             "การฝึกตนให้มีศีล สมาธิ และปัญญา เพื่อคลายความเร่าร้อนในใจ "
             "และการละเว้นความชั่ว ทำความดี และทำจิตใจให้บริสุทธิ์ผ่องใสครับ"
         ),
-        "mode_announcement": "ถามได้เลยครับ",
         "exit_phrases": ("หยุด", "ปิดระบบ"),
         "shutdown": "ปิดระบบแล้วครับ",
     },
@@ -106,7 +105,6 @@ LANGUAGES = {
             "cultivating virtue, concentration, and wisdom to calm inner heat, "
             "and avoiding evil, doing good, and purifying the mind."
         ),
-        "mode_announcement": "English mode is on. Please ask me a question.",
         "exit_phrases": ("stop", "exit"),
         "shutdown": "Shutting down. Goodbye.",
     },
@@ -240,10 +238,7 @@ def speak_project_material(language_code, revision):
 
 def announce_language(language_code, revision):
     try:
-        announcement = LANGUAGES[language_code]["mode_announcement"]
-        if announcement:
-            speak(announcement, language_code, revision)
-        if language_code == "en" and revision == shared["language_revision"]:
+        if revision == shared["language_revision"]:
             speak_project_material(language_code, revision)
     finally:
         with announcement_condition:

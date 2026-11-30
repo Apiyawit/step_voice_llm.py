@@ -75,7 +75,6 @@ LANGUAGES = {
             "การฝึกตนให้มีศีล สมาธิ และปัญญา เพื่อคลายความเร่าร้อนในใจ "
             "และการละเว้นความชั่ว ทำความดี และทำจิตใจให้บริสุทธิ์ผ่องใสครับ"
         ),
-        "mode_announcement": "เปลี่ยนเป็นภาษาไทยแล้ว ถามได้เลยครับ",
         "exit_phrases": ("หยุด", "เลิก", "ปิดระบบ"),
         "shutdown": "ปิดระบบหุ่นยนต์พูดคุยแล้วครับ สวัสดีครับ",
         "llm_error": "ขออภัยครับ ตอนนี้ติดต่อโมเดลภาษาไม่ได้ กรุณาตรวจสอบระบบโอลลามาครับ",
@@ -118,7 +117,6 @@ LANGUAGES = {
             "cultivating virtue, concentration, and wisdom to calm inner heat, "
             "and avoiding evil, doing good, and purifying the mind."
         ),
-        "mode_announcement": "English mode is on. Please ask me a question.",
         "exit_phrases": ("stop", "exit", "shutdown"),
         "shutdown": "Shutting down the talking robot. Goodbye.",
         "llm_error": "Sorry, I cannot reach the language model right now. Please check Ollama.",
@@ -135,6 +133,7 @@ shared = {
     "announcement_completed_revision": 0,
     "speech_timing": [],
     "show_teaching_overlay": False,
+    "show_summary_overlay": False,
     "last_question": "",
     "last_answer": "",
     "conversation_history": [],
@@ -498,11 +497,11 @@ def speak_project_material(language_code: str, revision: int):
         speak(text, language_code, revision)
 
 
-def announce_language(language_code: str, revision: int):
+def announce_language(revision: int):
+    language_code = shared["language"]
     try:
-        announcement = LANGUAGES[language_code]["mode_announcement"]
-        if announcement:
-            speak(announcement, language_code, revision)
+        if language_code == "th" and revision == shared["language_revision"]:
+            speak_project_material(language_code, revision)
     finally:
         with announcement_condition:
             if revision == shared["language_revision"]:
@@ -533,7 +532,7 @@ def bot_loop():
             active_revision = shared["language_revision"]
             if shared["announced_revision"] != active_revision:
                 shared["announced_revision"] = active_revision
-                announce_language(active_language, active_revision)
+                announce_language(active_revision)
             else:
                 with announcement_condition:
                     while (
@@ -588,7 +587,7 @@ def switch_language(language_code: str) -> bool:
     pygame.mixer.music.stop()
     threading.Thread(
         target=announce_language,
-        args=(language_code, revision),
+        args=(revision,),
         daemon=True,
     ).start()
     return True
@@ -1029,7 +1028,7 @@ def draw_teaching_overlay(screen, font_title, font_body):
         ("หุ่นยนต์สอนธรรมะ - คู่มือและคีย์ลัด", font_title, (125, 211, 252)),
         ("1. Pipeline: ไมโครโฟน (STT) -> Ollama LLM -> Edge-TTS -> จอ/Servo", font_body, (241, 245, 249)),
         (f"2. โมเดลปัจจุบัน: {MODEL_NAME} | ภาษา: {LANGUAGES[shared['language']]['name']}", font_body, (241, 245, 249)),
-        ("3. คีย์ลัด: [T] ภาษาไทย | [E] English | [G] ฟังสรุปธรรมะ | [H] เปิด/ปิดหน้านี้", font_body, (253, 224, 71)),
+        ("3. คีย์ลัด: [T] ภาษาไทย | [E] English | [G] ดู/ฟังสรุป | [H] คู่มือ", font_body, (253, 224, 71)),
         (f"4. GPIO: Servo={MOUTH_SERVO_PIN or 'ปิด'} | LED={STATUS_LED_PIN or 'ปิด'} | Log={LOG_FILE}", font_body, (148, 163, 184)),
     ]
     y = 55
@@ -1037,6 +1036,41 @@ def draw_teaching_overlay(screen, font_title, font_body):
         surf = fnt.render(text, True, color)
         screen.blit(surf, (55, y))
         y += 58
+
+
+def draw_summary_overlay(screen, font_title, font_summary):
+    w, h = screen.get_size()
+    overlay = pygame.Surface((w - 60, h - 60), pygame.SRCALPHA)
+    overlay.fill((15, 23, 42, 235))
+    screen.blit(overlay, (30, 30))
+    pygame.draw.rect(screen, (56, 189, 248), (30, 30, w - 60, h - 60), 2, border_radius=12)
+
+    language_code = shared["language"]
+    title = "สรุปธรรมะ (กด G เพื่อปิด)" if language_code == "th" else "Dhamma Summary (press G to close)"
+    title_surface = font_title.render(title, True, (125, 211, 252))
+    screen.blit(title_surface, (55, 55))
+
+    summary = LANGUAGES[language_code]["project_summary"]
+    max_width = w - 110
+    lines = []
+    current_line = ""
+    for word in summary.split():
+        candidate = f"{current_line} {word}".strip()
+        if current_line and font_summary.size(candidate)[0] > max_width:
+            lines.append(current_line)
+            current_line = word
+        else:
+            current_line = candidate
+    if current_line:
+        lines.append(current_line)
+
+    y = 100
+    line_height = font_summary.get_linesize()
+    for line in lines:
+        if y + line_height > h - 45:
+            break
+        screen.blit(font_summary.render(line, True, (241, 245, 249)), (55, y))
+        y += line_height
 
 
 def ui_loop():
@@ -1050,6 +1084,7 @@ def ui_loop():
     clock = pygame.time.Clock()
     font_title = get_thai_font(26)
     font_body = get_thai_font(20)
+    font_summary = get_thai_font(24)
 
     was_speaking = False
     next_blink_at = 0.0
@@ -1068,12 +1103,17 @@ def ui_loop():
                     shared["running"] = False
                 elif event.key == pygame.K_h:
                     shared["show_teaching_overlay"] = not shared["show_teaching_overlay"]
+                    if shared["show_teaching_overlay"]:
+                        shared["show_summary_overlay"] = False
                 elif event.key == pygame.K_g:
-                    threading.Thread(
-                        target=speak_project_material,
-                        args=(shared["language"], shared["language_revision"]),
-                        daemon=True,
-                    ).start()
+                    shared["show_summary_overlay"] = not shared["show_summary_overlay"]
+                    if shared["show_summary_overlay"]:
+                        shared["show_teaching_overlay"] = False
+                        threading.Thread(
+                            target=speak_project_material,
+                            args=(shared["language"], shared["language_revision"]),
+                            daemon=True,
+                        ).start()
                 else:
                     selected_language = language_from_key_event(event)
                     if selected_language and switch_language(selected_language):
@@ -1134,12 +1174,14 @@ def ui_loop():
         hardware.update(speaking, mouth_openness)
 
         # Status bar at bottom
-        status_text = f"[{LANGUAGES[shared['language']]['name']}] {shared['status']}   |   กด H ดูคู่มือ / G อ่านสรุป"
+        status_text = f"[{LANGUAGES[shared['language']]['name']}] {shared['status']}   |   H: คู่มือ / G: สรุป"
         status_surf = font_body.render(status_text, True, (148, 163, 184))
         screen.blit(status_surf, (24, h - 38))
 
         if shared["show_teaching_overlay"]:
             draw_teaching_overlay(screen, font_title, font_body)
+        if shared["show_summary_overlay"]:
+            draw_summary_overlay(screen, font_title, font_summary)
 
         pygame.display.flip()
         clock.tick(30)
