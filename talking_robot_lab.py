@@ -12,7 +12,7 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Protocol, cast
+from typing import Any
 
 import aiohttp
 import edge_tts
@@ -281,10 +281,6 @@ def log_interaction(source: str, language_code: str, question: str, answer: str)
         print(f"[Log] Failed to write log: {exc}")
 
 
-class _GoogleSpeechRecognizer(Protocol):
-    def recognize_google(self, audio_data: sr.AudioData, language: str = "en-US") -> str: ...
-
-
 def microphone_source():
     device_index = os.getenv("MICROPHONE_DEVICE_INDEX")
     if device_index is None:
@@ -299,18 +295,13 @@ def listen():
     recognizer = sr.Recognizer()
     language_code = shared["language"]
     language_revision = shared["language_revision"]
-    language = LANGUAGES[language_code]
     try:
         with microphone_source() as source:
             shared["status"] = "กำลังฟัง..."
             recognizer.adjust_for_ambient_noise(source, duration=0.4)
             audio = recognizer.listen(source, timeout=1, phrase_time_limit=10)
             shared["status"] = "กำลังแปลงเสียง..."
-            google_recognizer = cast(_GoogleSpeechRecognizer, recognizer)
-            text = google_recognizer.recognize_google(
-                audio,
-                language=language["recognition"],
-            )
+            text = transcribe_audio(audio.get_wav_data(), language_code)
             print(f"คุณ ({language_code}): {text}")
             return text, language_code, language_revision
     except sr.WaitTimeoutError:
