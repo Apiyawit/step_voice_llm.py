@@ -1,0 +1,1162 @@
+import asyncio
+import datetime
+import ipaddress
+import io
+import json
+import math
+import os
+import platform
+import random
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Protocol, cast
+
+import aiohttp
+import edge_tts
+from edge_tts.exceptions import EdgeTTSException
+import httpx
+import ollama
+import pygame
+import speech_recognition as sr
+
+DEFAULT_MODEL = (
+    "qwen2.5:1.5b"
+    if platform.machine().lower().startswith(("arm", "aarch"))
+    else "qwen3.5:4b"
+)
+MODEL_NAME = os.getenv("OLLAMA_MODEL", DEFAULT_MODEL)
+LOG_FILE = os.getenv("ROBOT_LOG_FILE", "conversation_log.jsonl")
+ASR_MODEL_NAME = os.getenv("ROBOT_ASR_MODEL", "base")
+MAX_AUDIO_UPLOAD_BYTES = 16 * 1024 * 1024
+
+# Optional GPIO pin configuration via environment variables
+MOUTH_SERVO_PIN = os.getenv("MOUTH_SERVO_PIN")  # e.g., "18"
+STATUS_LED_PIN = os.getenv("STATUS_LED_PIN")    # e.g., "23"
+
+LANGUAGES = {
+    "th": {
+        "name": "Thai",
+        "voice": "th-TH-NiwatNeural",
+        "tts_rate": "-20%",
+        "recognition": "th-TH",
+        "system_prompt": (
+            "คุณคือหุ่นยนต์เทศนาและผู้สอนธรรมะ ตอบคำถามเป็นภาษาไทยที่สุภาพ "
+            "อบอุ่น กระชับ เข้าใจง่าย ความยาวไม่เกิน 2 ประโยค และห้ามใช้สัญลักษณ์พิเศษ"
+        ),
+        "greeting": "เจริญพรครับ วันนี้ขอชวนมาฟังธรรมะสั้น ๆ เพื่อตั้งสติและผ่อนคลายจิตใจกันครับ",
+        "project_summary": (
+            "หลักธรรมสำคัญที่นำมาฝากกัน คือ สติ ความกตัญญู และความเมตตา "
+            "หนึ่ง มีสติรู้ตัวอยู่กับปัจจุบัน ลมหายใจเข้าออก และสิ่งที่กำลังทำ "
+            "สอง รู้จักกตัญญูกตเวทีต่อผู้มีพระคุณและสิ่งดีงามรอบตัว "
+            "สาม มีเมตตาและให้อภัย ลดความโกรธและความยึดมั่นในใจ "
+            "และสี่ พากเพียรทำกุศล ละเว้นความชั่ว และทำจิตใจให้ผ่องใสครับ"
+        ),
+        "teaching_guide_1": (
+                    "บทสอนธรรมะชุดที่หนึ่ง สติและความสงบในชีวิตประจำวัน "
+                    "เน้นการรู้ลมหายใจเข้าออก การตั้งสติเมื่อใจฟุ้งซ่าน "
+                    "การไม่ไหลตามอารมณ์โกรธหรือกังวล และการกลับมาอยู่กับปัจจุบันครับ"
+        ),
+        "teaching_guide_2": (
+            "บทสอนธรรมะชุดที่สอง การปล่อยวาง ความเมตตา และทางสายกลาง "
+            "เน้นการยอมรับสิ่งที่ผ่านไปแล้ว การแผ่เมตตาและให้อภัย "
+            "การเดินสายกลางไม่ตึงหรือหย่อนเกินไป และการหมั่นทำความดีให้สม่ำเสมอครับ"
+        ),
+        "teaching_guide_3": (
+            "บทสอนธรรมะชุดที่สาม ความกตัญญู ขันติ และอิทธิบาทสี่ "
+            "เน้นการระลึกถึงพระคุณของผู้มีอุปการะคุณ การอดทนอดกลั้นต่อคำพูดและการกระทำ "
+            "การมีความพอใจรักในสิ่งที่ดีงาม มีความเพียรพยายาม ตั้งใจจริง และหมั่นพิจารณาหาเหตุผลครับ"
+        ),
+        "teaching_guide_4": (
+            "บทสอนธรรมะชุดที่สี่ การเข้าใจความทุกข์ หนทางดับทุกข์ และใจที่ผ่องใส "
+            "เน้นการรู้จักสาเหตุของความทุกข์คือความอยากและความยึดมั่น "
+            "การฝึกตนให้มีศีล สมาธิ และปัญญา เพื่อคลายความเร่าร้อนในใจ "
+            "และการละเว้นความชั่ว ทำความดี และทำจิตใจให้บริสุทธิ์ผ่องใสครับ"
+        ),
+        "mode_announcement": "เปลี่ยนเป็นภาษาไทยแล้ว ถามได้เลยครับ",
+        "exit_phrases": ("หยุด", "เลิก", "ปิดระบบ"),
+        "shutdown": "ปิดระบบหุ่นยนต์พูดคุยแล้วครับ สวัสดีครับ",
+        "llm_error": "ขออภัยครับ ตอนนี้ติดต่อโมเดลภาษาไม่ได้ กรุณาตรวจสอบระบบโอลลามาครับ",
+    },
+    "en": {
+        "name": "English",
+        "voice": "en-US-GuyNeural",
+        "tts_rate": "-20%",
+        "recognition": "en-US",
+        "system_prompt": (
+            "You are a warm Dhamma teacher. Answer clearly in natural English "
+            "in no more than two sentences, without special symbols."
+        ),
+        "greeting": "Greetings. Today I invite you to listen to brief Dhamma reflections to cultivate mindfulness and relax the mind.",
+        "project_summary": (
+            "Key Dhamma principles to share today are mindfulness, gratitude, and loving kindness. "
+            "One, stay mindful in the present moment, aware of the breath and whatever you are doing. "
+            "Two, cultivate gratitude toward those who have helped you and the good things around you. "
+            "Three, practice loving kindness and forgiveness to ease anger and attachment in the mind. "
+            "And four, strive to do wholesome deeds, avoid unwholesome actions, and keep the mind pure and clear."
+        ),
+        "teaching_guide_1": (
+            "Dhamma teaching set one covers mindfulness and peace in daily life. "
+            "It focuses on awareness of breathing in and out, grounding the mind when distracted, "
+            "not being swept away by anger or worry, and returning to the present moment."
+        ),
+        "teaching_guide_2": (
+            "Dhamma teaching set two covers letting go, loving kindness, and the middle way. "
+            "It focuses on accepting what has passed, radiating loving kindness and forgiveness, "
+            "walking the middle way without being too tense or too lax, and practicing goodness steadily."
+        ),
+        "teaching_guide_3": (
+            "Dhamma teaching set three covers gratitude, patience, and the four bases of accomplishment. "
+            "It focuses on remembering the kindness of benefactors, enduring harsh words and actions with patience, "
+            "and nurturing wholesome desire, perseverance, wholehearted intention, and careful investigation."
+        ),
+        "teaching_guide_4": (
+            "Dhamma teaching set four covers understanding suffering, the path to ending suffering, and a bright mind. "
+            "It focuses on recognizing craving and attachment as roots of suffering, "
+            "cultivating virtue, concentration, and wisdom to calm inner heat, "
+            "and avoiding evil, doing good, and purifying the mind."
+        ),
+        "mode_announcement": "English mode is on. Please ask me a question.",
+        "exit_phrases": ("stop", "exit", "shutdown"),
+        "shutdown": "Shutting down the talking robot. Goodbye.",
+        "llm_error": "Sorry, I cannot reach the language model right now. Please check Ollama.",
+    },
+}
+
+shared = {
+    "speaking": False,
+    "status": "พร้อมใช้งาน",
+    "running": True,
+    "language": "th",
+    "language_revision": 0,
+    "announced_revision": 0,
+    "announcement_completed_revision": 0,
+    "speech_timing": [],
+    "show_teaching_overlay": False,
+    "last_question": "",
+    "last_answer": "",
+    "conversation_history": [],
+    "conversation_language_revision": 0,
+}
+
+audio_lock = threading.Lock()
+announcement_condition = threading.Condition()
+conversation_lock = threading.Lock()
+log_lock = threading.Lock()
+asr_lock = threading.Lock()
+asr_model: Any = None
+MAX_CONVERSATION_TURNS = 6
+
+
+class SpeechTranscriptionError(RuntimeError):
+    pass
+
+
+def transcribe_audio(audio_bytes: bytes, language_code: str) -> str:
+    global asr_model
+    if language_code not in ("th", "en"):
+        raise ValueError("Unsupported speech recognition language")
+
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    try:
+        from av.error import FFmpegError
+        from faster_whisper import WhisperModel
+        from huggingface_hub.errors import HfHubHTTPError, LocalEntryNotFoundError
+    except ImportError as error:
+        raise SpeechTranscriptionError(
+            "ติดตั้ง faster-whisper ก่อนใช้การรู้จำเสียงออฟไลน์"
+        ) from error
+
+    with asr_lock:
+        try:
+            if asr_model is None:
+                asr_model = WhisperModel(
+                    ASR_MODEL_NAME,
+                    device="cpu",
+                    compute_type="int8",
+                    cpu_threads=max(1, (os.cpu_count() or 2) // 2),
+                )
+            segments, _ = asr_model.transcribe(
+                io.BytesIO(audio_bytes),
+                language=language_code,
+                beam_size=1,
+                vad_filter=True,
+                condition_on_previous_text=False,
+            )
+            transcript = " ".join(segment.text.strip() for segment in segments).strip()
+        except (
+            FFmpegError,
+            HfHubHTTPError,
+            LocalEntryNotFoundError,
+            OSError,
+            RuntimeError,
+            ValueError,
+        ) as error:
+            raise SpeechTranscriptionError(
+                "ถอดเสียงไม่สำเร็จ ตรวจสอบไฟล์เสียงและติดตั้งโมเดลออฟไลน์ก่อนใช้งาน"
+            ) from error
+
+    if not transcript:
+        raise SpeechTranscriptionError("ไม่พบคำพูดในเสียงที่บันทึก")
+    return transcript
+
+
+def download_speech_model() -> None:
+    from faster_whisper import WhisperModel
+
+    os.environ.pop("HF_HUB_OFFLINE", None)
+    WhisperModel(
+        ASR_MODEL_NAME,
+        device="cpu",
+        compute_type="int8",
+        cpu_threads=max(1, (os.cpu_count() or 2) // 2),
+    )
+    print(f"Offline speech model '{ASR_MODEL_NAME}' is ready.")
+
+
+class HardwareController:
+    """Optional GPIO controller for Raspberry Pi (Servo mouth + Status LED)."""
+
+    def __init__(self):
+        self.servo = None
+        self.led = None
+        if MOUTH_SERVO_PIN and MOUTH_SERVO_PIN.isdigit():
+            try:
+                from gpiozero import AngularServo
+
+                self.servo = AngularServo(int(MOUTH_SERVO_PIN), min_angle=0, max_angle=90)
+                self.servo.angle = 0
+            except Exception as exc:
+                print(f"[Hardware] Could not init servo on GPIO {MOUTH_SERVO_PIN}: {exc}")
+        if STATUS_LED_PIN and STATUS_LED_PIN.isdigit():
+            try:
+                from gpiozero import LED
+
+                self.led = LED(int(STATUS_LED_PIN))
+            except Exception as exc:
+                print(f"[Hardware] Could not init LED on GPIO {STATUS_LED_PIN}: {exc}")
+
+    def update(self, speaking: bool, mouth_openness: float):
+        if self.led is not None:
+            if speaking:
+                self.led.on()
+            else:
+                self.led.off()
+        if self.servo is not None:
+            target_angle = max(0.0, min(60.0, mouth_openness * 60.0)) if speaking else 0.0
+            try:
+                self.servo.angle = target_angle
+            except Exception:
+                pass
+
+    def close(self):
+        if self.servo is not None:
+            try:
+                self.servo.angle = 0
+                self.servo.close()
+            except Exception:
+                pass
+        if self.led is not None:
+            try:
+                self.led.off()
+                self.led.close()
+            except Exception:
+                pass
+
+
+def log_interaction(source: str, language_code: str, question: str, answer: str):
+    record = {
+        "timestamp": datetime.datetime.now().isoformat(timespec="seconds"),
+        "source": source,
+        "language": language_code,
+        "model": MODEL_NAME,
+        "question": question,
+        "answer": answer,
+    }
+    try:
+        with log_lock, open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError as exc:
+        print(f"[Log] Failed to write log: {exc}")
+
+
+class _GoogleSpeechRecognizer(Protocol):
+    def recognize_google(self, audio_data: sr.AudioData, language: str = "en-US") -> str: ...
+
+
+def microphone_source():
+    device_index = os.getenv("MICROPHONE_DEVICE_INDEX")
+    if device_index is None:
+        return sr.Microphone()
+    try:
+        return sr.Microphone(device_index=int(device_index))
+    except ValueError as error:
+        raise ValueError("MICROPHONE_DEVICE_INDEX must be an integer") from error
+
+
+def listen():
+    recognizer = sr.Recognizer()
+    language_code = shared["language"]
+    language_revision = shared["language_revision"]
+    language = LANGUAGES[language_code]
+    try:
+        with microphone_source() as source:
+            shared["status"] = "กำลังฟัง..."
+            recognizer.adjust_for_ambient_noise(source, duration=0.4)
+            audio = recognizer.listen(source, timeout=1, phrase_time_limit=10)
+            shared["status"] = "กำลังแปลงเสียง..."
+            google_recognizer = cast(_GoogleSpeechRecognizer, recognizer)
+            text = google_recognizer.recognize_google(
+                audio,
+                language=language["recognition"],
+            )
+            print(f"คุณ ({language_code}): {text}")
+            return text, language_code, language_revision
+    except sr.WaitTimeoutError:
+        return None, language_code, language_revision
+    except sr.UnknownValueError:
+        return None, language_code, language_revision
+    except Exception as error:
+        print(f"[STT] Microphone/Speech recognition error: {error}")
+        time.sleep(0.5)
+        return None, language_code, language_revision
+
+
+def question_language_code(question: str, fallback_language: str) -> str:
+    thai_letters = sum(
+        "\u0e00" <= char <= "\u0e7f" and char.isalpha() for char in question
+    )
+    latin_letters = sum(char.isascii() and char.isalpha() for char in question)
+    if thai_letters or latin_letters:
+        return "en" if latin_letters > thai_letters else "th"
+    return fallback_language
+
+
+def ask_llm(prompt_text: str, language_code: str, expected_revision: int) -> str:
+    shared["status"] = "กำลังคิดคำตอบ..."
+    print("🧠 กำลังคิดคำตอบ...")
+    language = LANGUAGES[language_code]
+    normalized = prompt_text.casefold()
+
+    if any(word in normalized for word in ("สิ่งที่ต้องได้", "โปรเจค", "คู่มือ", "deliverable", "project")):
+        return language["project_summary"]
+    if any(word in normalized for word in ("สอนชุดที่ 1", "พื้นฐานเสียง", "guide 1", "step 1")):
+        return language["teaching_guide_1"]
+    if any(word in normalized for word in ("สอนชุดที่ 2", "เต็มรูปแบบ", "guide 2", "step 2")):
+        return language["teaching_guide_2"]
+
+    if expected_revision != shared["language_revision"]:
+        return ""
+
+    try:
+        messages = [{"role": "system", "content": language["system_prompt"]}]
+        if shared["conversation_language_revision"] == expected_revision:
+            messages.extend(shared["conversation_history"][-MAX_CONVERSATION_TURNS * 2:])
+        messages.append({"role": "user", "content": prompt_text})
+        res = ollama.chat(
+            model=MODEL_NAME,
+            messages=messages,
+            think=False,
+            options={"num_predict": 128},
+        )
+        answer = res["message"]["content"].replace("*", "").replace("#", "").strip()
+        print(f"หุ่นยนต์: {answer}")
+        return answer
+    except Exception as exc:
+        print(f"[LLM] Ollama error: {exc}")
+        return language["llm_error"]
+
+
+def remember_conversation_turn(
+    question: str,
+    answer: str,
+    language_code: str,
+    expected_revision: int,
+):
+    if (
+        not answer
+        or answer == LANGUAGES[language_code]["llm_error"]
+        or expected_revision != shared["language_revision"]
+    ):
+        return
+    if shared["conversation_language_revision"] != expected_revision:
+        shared["conversation_history"].clear()
+        shared["conversation_language_revision"] = expected_revision
+    shared["conversation_history"].extend(
+        (
+            {"role": "user", "content": question},
+            {"role": "assistant", "content": answer},
+        )
+    )
+    del shared["conversation_history"][:-MAX_CONVERSATION_TURNS * 2]
+
+
+async def save_tts(
+    text: str,
+    voice_name: str,
+    audio_path: str,
+    rate: str = "-20%",
+):
+    tts = edge_tts.Communicate(
+        text,
+        voice_name,
+        rate=rate,
+        boundary="WordBoundary",
+    )
+    word_boundaries = []
+    with open(audio_path, "wb") as audio_file:
+        async for chunk in tts.stream():
+            if chunk["type"] == "audio":
+                audio_data = chunk.get("data")
+                if audio_data:
+                    audio_file.write(audio_data)
+            elif chunk["type"] == "WordBoundary":
+                offset = chunk.get("offset")
+                duration = chunk.get("duration")
+                if offset is not None and duration is not None:
+                    word_boundaries.append(
+                        (
+                            int(offset / 10_000),
+                            int(duration / 10_000),
+                            chunk.get("text", ""),
+                        )
+                    )
+    return word_boundaries
+
+
+def speak(text: str, language_code=None, expected_revision=None):
+    if not text:
+        return
+    if expected_revision is None:
+        expected_revision = shared["language_revision"]
+    language = LANGUAGES[language_code or shared["language"]]
+    with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as audio_file:
+        audio_path = audio_file.name
+
+    try:
+        speech_timing = asyncio.run(
+            save_tts(
+                text,
+                language["voice"],
+                audio_path,
+                language["tts_rate"],
+            )
+        )
+        if expected_revision != shared["language_revision"]:
+            return
+        with audio_lock:
+            if expected_revision != shared["language_revision"]:
+                return
+            shared["status"] = "กำลังพูด..."
+            try:
+                shared["speech_timing"] = speech_timing
+                pygame.mixer.music.load(audio_path)
+                shared["speaking"] = True
+                pygame.mixer.music.play()
+                while (
+                    shared["running"]
+                    and expected_revision == shared["language_revision"]
+                    and pygame.mixer.music.get_busy()
+                ):
+                    time.sleep(0.04)
+            finally:
+                try:
+                    pygame.mixer.music.unload()
+                finally:
+                    shared["speaking"] = False
+                    shared["speech_timing"] = []
+                    shared["status"] = "พร้อมฟัง..."
+    finally:
+        if os.path.exists(audio_path):
+            os.remove(audio_path)
+
+
+def process_remote_question(question: str) -> bool:
+    with conversation_lock:
+        language_code = question_language_code(question, shared["language"])
+        revision = shared["language_revision"]
+        shared["last_question"] = question
+        answer = ask_llm(question, language_code, revision)
+        if revision != shared["language_revision"] or not answer:
+            return False
+        shared["last_answer"] = answer
+        remember_conversation_turn(question, answer, language_code, revision)
+        log_interaction("web_remote", language_code, question, answer)
+        speak(answer, language_code, revision)
+        return revision == shared["language_revision"]
+
+
+def speak_project_material(language_code: str, revision: int):
+    language = LANGUAGES[language_code]
+    for key in ("project_summary", "teaching_guide_1", "teaching_guide_2"):
+        text = language.get(key)
+        if not text or revision != shared["language_revision"]:
+            break
+        shared["last_answer"] = text
+        speak(text, language_code, revision)
+
+
+def announce_language(language_code: str, revision: int):
+    try:
+        announcement = LANGUAGES[language_code]["mode_announcement"]
+        if announcement:
+            speak(announcement, language_code, revision)
+    finally:
+        with announcement_condition:
+            if revision == shared["language_revision"]:
+                shared["announcement_completed_revision"] = revision
+            announcement_condition.notify_all()
+
+
+def bot_loop():
+    time.sleep(0.5)
+    active_language = shared["language"]
+    active_revision = shared["language_revision"]
+    if active_revision == 0:
+        greeting = LANGUAGES[active_language]["greeting"]
+        shared["last_answer"] = greeting
+        speak(greeting, active_language, active_revision)
+    else:
+        with announcement_condition:
+            while (
+                shared["running"]
+                and shared["language_revision"] == active_revision
+                and shared["announcement_completed_revision"] < active_revision
+            ):
+                announcement_condition.wait()
+
+    while shared["running"]:
+        if shared["language_revision"] != active_revision:
+            active_language = shared["language"]
+            active_revision = shared["language_revision"]
+            if shared["announced_revision"] != active_revision:
+                shared["announced_revision"] = active_revision
+                announce_language(active_language, active_revision)
+            else:
+                with announcement_condition:
+                    while (
+                        shared["running"]
+                        and shared["language_revision"] == active_revision
+                        and shared["announcement_completed_revision"] < active_revision
+                    ):
+                        announcement_condition.wait()
+            continue
+
+        question, _, input_revision = listen()
+        if input_revision != active_revision:
+            continue
+        if not question:
+            shared["status"] = "พร้อมฟัง..."
+            continue
+
+        shared["last_question"] = question
+        language = LANGUAGES[active_language]
+        if any(phrase in question.casefold() for phrase in language["exit_phrases"]):
+            speak(language["shutdown"], active_language, active_revision)
+            shared["running"] = False
+            break
+
+        answer_language = question_language_code(question, active_language)
+        with conversation_lock:
+            answer = ask_llm(question, answer_language, active_revision)
+            if shared["language_revision"] != active_revision or not answer:
+                continue
+            shared["last_answer"] = answer
+            remember_conversation_turn(question, answer, answer_language, active_revision)
+            log_interaction("microphone", answer_language, question, answer)
+            speak(answer, answer_language, active_revision)
+
+
+def language_from_key_event(event):
+    scancode = getattr(event, "scancode", None)
+    if event.key == pygame.K_t or scancode == pygame.KSCAN_T:
+        return "th"
+    if event.key == pygame.K_e or scancode == pygame.KSCAN_E:
+        return "en"
+    return None
+
+
+def switch_language(language_code: str) -> bool:
+    if language_code == shared["language"]:
+        return False
+    shared["language"] = language_code
+    shared["language_revision"] += 1
+    revision = shared["language_revision"]
+    shared["announced_revision"] = revision
+    pygame.mixer.music.stop()
+    threading.Thread(
+        target=announce_language,
+        args=(language_code, revision),
+        daemon=True,
+    ).start()
+    return True
+
+
+def mouth_open_at(position_ms: int) -> float:
+    timings = shared["speech_timing"]
+    if timings:
+        for start_ms, duration_ms, word in timings:
+            elapsed_ms = position_ms - start_ms
+            if duration_ms <= 0 or not 0 <= elapsed_ms <= duration_ms:
+                continue
+            syllable_count = max(1, min(6, round(duration_ms / 220)))
+            syllable_phase = (elapsed_ms / duration_ms * syllable_count) % 1
+            openness = abs(math.sin(math.pi * syllable_phase))
+            if word and word[-1] in ".,!?。！？":
+                openness *= 0.9
+            return openness
+        return 0.0
+
+    # Fallback wave animation if WordBoundary metadata is unavailable
+    now = pygame.time.get_ticks() / 1000.0
+    return abs(math.sin(now * 14.0)) * 0.75 + abs(math.sin(now * 7.0)) * 0.25
+
+
+REMOTE_CHAT_PAGE = """<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>หุ่นยนต์สอนธรรมะ</title>
+<style>
+body { font: 16px sans-serif; max-width: 640px; margin: 2.5rem auto; padding: 0 1rem; background: #12161e; color: #f1f5f9; }
+textarea, select { box-sizing: border-box; width: 100%; padding: .6rem; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; margin-top: .4rem; }
+textarea { min-height: 6.5rem; }
+button { margin-top: .75rem; padding: .65rem 1.1rem; border-radius: 6px; border: none; background: #38bdf8; color: #0f172a; font-weight: bold; cursor: pointer; }
+button:disabled { opacity: 0.6; cursor: not-allowed; }
+.card { background: #1e293b; padding: 1rem; border-radius: 8px; margin-top: 1rem; }
+</style>
+</head>
+<body>
+<h1>หุ่นยนต์สอนธรรมะ</h1>
+<form id="ask-form">
+<label id="speech-language-label" for="speech-language">ภาษาที่ใช้พูด</label>
+<select id="speech-language">
+<option value="th-TH">ไทย</option>
+<option value="en-US">English</option>
+</select>
+<button id="voice" type="button">เริ่มสนทนาด้วยเสียง</button>
+<textarea id="question" maxlength="1000" required placeholder="พิมพ์หรือพูดคำถาม..."></textarea>
+<button id="submit" type="submit">ส่งคำถาม</button>
+<p id="voice-help">กดเริ่มบันทึกเสียง แล้วกดหยุดเพื่อส่งคำถาม บันทึกได้ไม่เกิน 15 วินาที ก่อนใช้ครั้งแรกให้ติดตั้ง requirements.txt แล้วรัน python talking_robot_lab.py --download-speech-model ขณะเชื่อมต่ออินเทอร์เน็ต</p>
+</form>
+<div class="card">
+<p id="status" role="status">พร้อมรับคำถาม</p>
+</div>
+<script>
+const form = document.getElementById("ask-form");
+const question = document.getElementById("question");
+const button = document.getElementById("submit");
+const voiceButton = document.getElementById("voice");
+const speechLanguage = document.getElementById("speech-language");
+const speechLanguageLabel = document.getElementById("speech-language-label");
+const voiceHelp = document.getElementById("voice-help");
+const pageHeading = document.querySelector("h1");
+const status = document.getElementById("status");
+const supportsAudioRecording = Boolean(
+  navigator.mediaDevices &&
+  navigator.mediaDevices.getUserMedia &&
+  window.MediaRecorder
+);
+const maxRecordingMs = 15000;
+let voiceConversation = false;
+let mediaRecorder = null;
+let microphoneStream = null;
+let recordingChunks = [];
+let recordingTimer = null;
+let recordingStarting = false;
+let requestPending = false;
+
+function updatePageTitle() {
+  const isEnglish = speechLanguage.value === "en-US";
+  const title = isEnglish
+    ? "Dhamma Teaching Robot"
+    : "หุ่นยนต์สอนธรรมะ";
+  document.documentElement.lang = isEnglish ? "en" : "th";
+  document.title = title;
+  pageHeading.textContent = title;
+  speechLanguageLabel.textContent = isEnglish ? "Language" : "ภาษาที่ใช้พูด";
+  question.placeholder = isEnglish ? "Type or ask question..." : "พิมพ์หรือพูดคำถาม...";
+  button.textContent = isEnglish ? "Submit a question" : "ส่งคำถาม";
+  voiceHelp.textContent = isEnglish
+    ? "Start recording, then stop to send your question. Recording is limited to 15 seconds. Install requirements.txt and run python talking_robot_lab.py --download-speech-model once while online."
+    : "กดเริ่มบันทึกเสียง แล้วกดหยุดเพื่อส่งคำถาม บันทึกได้ไม่เกิน 15 วินาที ก่อนใช้ครั้งแรกให้ติดตั้ง requirements.txt แล้วรัน python talking_robot_lab.py --download-speech-model ขณะเชื่อมต่ออินเทอร์เน็ต";
+  if (status.textContent === "พร้อมรับคำถาม" || status.textContent === "Ready for questions") {
+    status.textContent = isEnglish ? "Ready for questions" : "พร้อมรับคำถาม";
+  }
+  updateVoiceButton();
+}
+
+speechLanguage.addEventListener("change", updatePageTitle);
+
+function updateVoiceButton() {
+  const isEnglish = speechLanguage.value === "en-US";
+  if (mediaRecorder && mediaRecorder.state === "recording") {
+    voiceButton.textContent = isEnglish ? "Stop and send question" : "หยุดพูดและส่งคำถาม";
+  } else {
+    voiceButton.textContent = voiceConversation
+      ? isEnglish ? "Stop voice conversation" : "หยุดสนทนาด้วยเสียง"
+      : isEnglish ? "Start a voice conversation" : "เริ่มสนทนาด้วยเสียง";
+  }
+}
+
+async function startRecording() {
+  if (!supportsAudioRecording || !voiceConversation || requestPending || recordingStarting || mediaRecorder) return;
+  recordingStarting = true;
+  try {
+    microphoneStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (!voiceConversation) {
+      microphoneStream.getTracks().forEach((track) => track.stop());
+      microphoneStream = null;
+      return;
+    }
+
+    const mimeType = [
+      "audio/webm;codecs=opus",
+      "audio/ogg;codecs=opus",
+      "audio/mp4"
+    ].find((type) => MediaRecorder.isTypeSupported(type));
+    mediaRecorder = mimeType
+      ? new MediaRecorder(microphoneStream, { mimeType })
+      : new MediaRecorder(microphoneStream);
+    const recorder = mediaRecorder;
+    const language = speechLanguage.value === "en-US" ? "en" : "th";
+    let recordingFailed = false;
+    recordingChunks = [];
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) recordingChunks.push(event.data);
+    };
+    recorder.onerror = () => {
+      recordingFailed = true;
+      voiceConversation = false;
+      status.textContent = "บันทึกเสียงไม่สำเร็จ สามารถพิมพ์คำถามแทนได้";
+      if (recorder.state === "recording") recorder.stop();
+    };
+    recorder.onstop = () => {
+      window.clearTimeout(recordingTimer);
+      recordingTimer = null;
+      const audio = new Blob(recordingChunks, { type: recorder.mimeType || "audio/webm" });
+      recordingChunks = [];
+      microphoneStream.getTracks().forEach((track) => track.stop());
+      microphoneStream = null;
+      mediaRecorder = null;
+      updateVoiceButton();
+      if (recordingFailed) return;
+      if (audio.size === 0) {
+        status.textContent = "ไม่พบเสียงที่บันทึก สามารถลองพูดอีกครั้งหรือพิมพ์คำถามได้";
+        if (voiceConversation) window.setTimeout(startRecording, 300);
+        return;
+      }
+      void processQuestion("", audio, language);
+    };
+
+    recorder.start();
+    status.textContent = "กำลังฟัง... พูดคำถามแล้วกดปุ่มเพื่อส่ง (ไม่เกิน 15 วินาที)";
+    recordingTimer = window.setTimeout(() => {
+      if (recorder.state === "recording") {
+        status.textContent = "ครบ 15 วินาที กำลังส่งเสียงไปถอดความ...";
+        recorder.stop();
+      }
+    }, maxRecordingMs);
+    updateVoiceButton();
+  } catch (error) {
+    voiceConversation = false;
+    if (microphoneStream) {
+      microphoneStream.getTracks().forEach((track) => track.stop());
+      microphoneStream = null;
+    }
+    status.textContent = "เปิดไมโครโฟนไม่สำเร็จ โปรดอนุญาตการใช้ไมโครโฟนแล้วลองอีกครั้ง";
+    updateVoiceButton();
+  } finally {
+    recordingStarting = false;
+  }
+}
+
+if (!supportsAudioRecording) {
+  voiceButton.disabled = true;
+  status.textContent = "เบราว์เซอร์ไม่รองรับการบันทึกเสียง สามารถพิมพ์คำถามได้";
+} else {
+  voiceButton.addEventListener("click", () => {
+    if (mediaRecorder && mediaRecorder.state === "recording") {
+      status.textContent = "กำลังส่งเสียงไปถอดความ...";
+      mediaRecorder.stop();
+      return;
+    }
+    if (voiceConversation) {
+      voiceConversation = false;
+      status.textContent = requestPending ? "จะหยุดฟังหลังจบคำตอบนี้" : "หยุดสนทนาด้วยเสียงแล้ว";
+    } else {
+      voiceConversation = true;
+      status.textContent = "กำลังเริ่มบันทึกเสียง...";
+      void startRecording();
+    }
+    updateVoiceButton();
+  });
+}
+
+async function processQuestion(text, audio = null, audioLanguage = "th") {
+  if (requestPending) return;
+  requestPending = true;
+  button.disabled = true;
+  updateVoiceButton();
+  try {
+    let questionText = text.trim();
+    if (audio) {
+      status.textContent = "กำลังถอดเสียงแบบออฟไลน์...";
+      const transcriptionResponse = await fetch("/transcribe", {
+        method: "POST",
+        headers: {
+          "Content-Type": audio.type || "application/octet-stream",
+          "X-Speech-Language": audioLanguage
+        },
+        body: audio
+      });
+      const transcription = await transcriptionResponse.json();
+      if (!transcriptionResponse.ok) {
+        throw new Error(transcription.message || "ถอดเสียงไม่สำเร็จ");
+      }
+      questionText = transcription.text.trim();
+      question.value = questionText;
+    }
+    if (!questionText) throw new Error("กรุณาพูดหรือพิมพ์คำถาม");
+
+    status.textContent = "กำลังคิดคำตอบ...";
+    const response = await fetch("/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: questionText })
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || "ส่งคำถามไม่สำเร็จ");
+    status.textContent = result.message;
+    const selectedSpeechLanguage = speechLanguage.value;
+    form.reset();
+    speechLanguage.value = selectedSpeechLanguage;
+    updatePageTitle();
+  } catch (error) {
+    status.textContent = error.message;
+    if (audio) voiceConversation = false;
+  } finally {
+    button.disabled = false;
+    requestPending = false;
+    updateVoiceButton();
+    if (voiceConversation) window.setTimeout(startRecording, 300);
+  }
+}
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void processQuestion(question.value);
+});
+</script>
+</body>
+</html>"""
+
+
+class RemoteChatHandler(BaseHTTPRequestHandler):
+    def _is_lan_client(self):
+        try:
+            client_ip = ipaddress.ip_address(self.client_address[0])
+            host = self.headers.get("Host", "").rsplit(":", 1)[0].strip("[]").lower()
+            if host == "localhost":
+                return client_ip.is_loopback
+            return client_ip.is_private and ipaddress.ip_address(host).is_private
+        except ValueError:
+            return False
+
+    def _send_json(self, status_code, message, **payload):
+        body = json.dumps(
+            {"message": message, **payload},
+            ensure_ascii=False,
+        ).encode("utf-8")
+        self.send_response(status_code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if not self._is_lan_client():
+            self.send_error(403, "LAN access only")
+            return
+        if self.path != "/":
+            self.send_error(404)
+            return
+        body = REMOTE_CHAT_PAGE.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        if not self._is_lan_client():
+            self._send_json(403, "LAN access only")
+            return
+        if self.path == "/transcribe":
+            self._handle_transcription()
+            return
+        if self.path != "/ask":
+            self._send_json(404, "Unknown endpoint")
+            return
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            self._send_json(415, "Content-Type must be application/json")
+            return
+        try:
+            content_length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json(400, "Invalid Content-Length")
+            return
+        if content_length <= 0 or content_length > 8192:
+            self._send_json(400, "Request body size must be 1..8192 bytes")
+            return
+        try:
+            payload = json.loads(self.rfile.read(content_length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(400, "Invalid JSON")
+            return
+        question = payload.get("question") if isinstance(payload, dict) else None
+        if not isinstance(question, str) or not question.strip() or len(question) > 1000:
+            self._send_json(400, "Question must contain 1 to 1000 characters")
+            return
+        if not shared["running"]:
+            self._send_json(503, "Robot is not running")
+            return
+        try:
+            answered = process_remote_question(question.strip())
+        except (
+            aiohttp.ClientError,
+            EdgeTTSException,
+            httpx.HTTPError,
+            ollama.ResponseError,
+            OSError,
+            pygame.error,
+        ) as error:
+            self.log_error("Remote question failed: %s", error)
+            self._send_json(502, "Could not generate or speak the answer")
+            return
+        if not answered:
+            self._send_json(409, "Robot language changed; please send the question again")
+            return
+        self._send_json(200, f"หุ่นยนต์ตอบแล้ว: {shared['last_answer']}")
+
+    def _handle_transcription(self):
+        media_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        allowed_media_types = {
+            "audio/mpeg",
+            "audio/mp4",
+            "audio/mp3",
+            "audio/ogg",
+            "audio/wav",
+            "audio/webm",
+            "audio/x-wav",
+        }
+        if media_type not in allowed_media_types:
+            self._send_json(415, "Unsupported audio format")
+            return
+        try:
+            content_length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json(400, "Invalid Content-Length")
+            return
+        if content_length <= 0 or content_length > MAX_AUDIO_UPLOAD_BYTES:
+            self._send_json(400, "Audio size must be 1..16777216 bytes")
+            return
+        language_code = self.headers.get("X-Speech-Language", "")
+        if language_code not in ("th", "en"):
+            self._send_json(400, "Unsupported speech recognition language")
+            return
+        if not shared["running"]:
+            self._send_json(503, "Robot is not running")
+            return
+
+        audio_bytes = self.rfile.read(content_length)
+        if len(audio_bytes) != content_length:
+            self._send_json(400, "Incomplete audio upload")
+            return
+        try:
+            transcript = transcribe_audio(audio_bytes, language_code)
+        except SpeechTranscriptionError as error:
+            self.log_error("Offline transcription failed: %s", error)
+            self._send_json(503, str(error))
+            return
+        self._send_json(200, "Speech recognized", text=transcript)
+
+
+class RemoteChatServer(ThreadingHTTPServer):
+    daemon_threads = False
+
+
+def configure_console_output():
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(errors="replace")
+
+
+def start_remote_chat_server():
+    configure_console_output()
+    port_value = os.getenv("ROBOT_CHAT_PORT", "8765")
+    port = int(port_value)
+    if not 1 <= port <= 65535:
+        raise ValueError("ROBOT_CHAT_PORT must be between 1 and 65535")
+    server = RemoteChatServer(("0.0.0.0", port), RemoteChatHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print(f"Remote Q&A listening on port {port} -> http://<robot-ip>:{port}")
+    return server
+
+
+def get_thai_font(size: int):
+    for name in ("tlwgtypo", "garuda", "waree", "noto sans thai", "angsana new", "tahoma"):
+        path = pygame.font.match_font(name)
+        if path:
+            return pygame.font.Font(path, size)
+    return pygame.font.Font(None, size)
+
+
+def draw_teaching_overlay(screen, font_title, font_body):
+    w, h = screen.get_size()
+    overlay = pygame.Surface((w - 60, h - 60), pygame.SRCALPHA)
+    overlay.fill((15, 23, 42, 235))
+    screen.blit(overlay, (30, 30))
+    pygame.draw.rect(screen, (56, 189, 248), (30, 30, w - 60, h - 60), 2, border_radius=12)
+
+    lines = [
+        ("หุ่นยนต์สอนธรรมะ - คู่มือและคีย์ลัด", font_title, (125, 211, 252)),
+        ("1. Pipeline: ไมโครโฟน (STT) -> Ollama LLM -> Edge-TTS -> จอ/Servo", font_body, (241, 245, 249)),
+        (f"2. โมเดลปัจจุบัน: {MODEL_NAME} | ภาษา: {LANGUAGES[shared['language']]['name']}", font_body, (241, 245, 249)),
+        ("3. คีย์ลัด: [T] ภาษาไทย | [E] English | [G] ฟังสรุปธรรมะ | [H] เปิด/ปิดหน้านี้", font_body, (253, 224, 71)),
+        (f"4. GPIO: Servo={MOUTH_SERVO_PIN or 'ปิด'} | LED={STATUS_LED_PIN or 'ปิด'} | Log={LOG_FILE}", font_body, (148, 163, 184)),
+    ]
+    y = 55
+    for text, fnt, color in lines:
+        surf = fnt.render(text, True, color)
+        screen.blit(surf, (55, y))
+        y += 58
+
+
+def ui_loop():
+    pygame.init()
+    if not pygame.mixer.get_init():
+        pygame.mixer.init()
+    screen = pygame.display.set_mode((800, 480))
+    remote_server = start_remote_chat_server()
+    hardware = HardwareController()
+    pygame.display.set_caption("หุ่นยนต์สอนธรรมะ - T: ไทย | E: English | G: ธรรมะ | H: ช่วยเหลือ")
+    clock = pygame.time.Clock()
+    font_title = get_thai_font(26)
+    font_body = get_thai_font(20)
+
+    was_speaking = False
+    next_blink_at = 0.0
+    blink_started_at = None
+    blink_duration = 0.16
+
+    bot_thread = threading.Thread(target=bot_loop, daemon=True)
+    bot_thread.start()
+
+    while shared["running"]:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                shared["running"] = False
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    shared["running"] = False
+                elif event.key == pygame.K_h:
+                    shared["show_teaching_overlay"] = not shared["show_teaching_overlay"]
+                elif event.key == pygame.K_g:
+                    threading.Thread(
+                        target=speak_project_material,
+                        args=(shared["language"], shared["language_revision"]),
+                        daemon=True,
+                    ).start()
+                else:
+                    selected_language = language_from_key_event(event)
+                    if selected_language and switch_language(selected_language):
+                        if selected_language == "en":
+                            pygame.display.set_caption(
+                                "Dhamma Teaching Robot - T: Thai | E: English | G: Dhamma | H: Help"
+                            )
+                        else:
+                            lang_name = LANGUAGES[selected_language]["name"]
+                            pygame.display.set_caption(
+                                f"หุ่นยนต์สอนธรรมะ - {lang_name} (T: ไทย | E: English | G: ธรรมะ | H: ช่วยเหลือ)"
+                            )
+
+        screen.fill((18, 22, 30))
+        w, h = screen.get_size()
+        speaking = shared["speaking"]
+        now = pygame.time.get_ticks() / 1000.0
+
+        if speaking and not was_speaking:
+            next_blink_at = now + random.uniform(0.7, 1.4)
+        if speaking and now >= next_blink_at:
+            blink_started_at = now
+            next_blink_at = now + random.uniform(2.8, 4.4)
+        was_speaking = speaking
+
+        eye_open = 1.0
+        if blink_started_at is not None:
+            blink_progress = (now - blink_started_at) / blink_duration
+            if blink_progress < 1.0:
+                eye_open = abs(blink_progress * 2.0 - 1.0)
+            else:
+                blink_started_at = None
+
+        eye_y = int(h * 0.35)
+        left_x = int(w * 0.34)
+        right_x = int(w * 0.66)
+        r = int(min(w, h) * 0.085)
+        eye_height = max(4, int(2 * r * eye_open))
+
+        pygame.draw.ellipse(screen, (120, 210, 255), (left_x - r, eye_y - eye_height // 2, 2 * r, eye_height))
+        pygame.draw.ellipse(screen, (120, 210, 255), (right_x - r, eye_y - eye_height // 2, 2 * r, eye_height))
+
+        mx = int(w * 0.50)
+        my = int(h * 0.65)
+        mw = int(w * 0.16)
+        mouth_openness = 0.0
+
+        if speaking:
+            mouth_openness = mouth_open_at(pygame.mixer.music.get_pos())
+            if mouth_openness > 0.08:
+                mh = max(6, int(h * 0.14 * mouth_openness))
+                pygame.draw.ellipse(screen, (255, 190, 90), (mx - mw // 2, my - mh // 2, mw, mh))
+            else:
+                pygame.draw.arc(screen, (255, 190, 90), (mx - mw // 2, my - 12, mw, 24), 3.14, 6.28, 6)
+        else:
+            pygame.draw.arc(screen, (255, 190, 90), (mx - mw // 2, my - 12, mw, 24), 3.14, 6.28, 6)
+
+        hardware.update(speaking, mouth_openness)
+
+        # Status bar at bottom
+        status_text = f"[{LANGUAGES[shared['language']]['name']}] {shared['status']}   |   กด H ดูคู่มือ / G อ่านสรุป"
+        status_surf = font_body.render(status_text, True, (148, 163, 184))
+        screen.blit(status_surf, (24, h - 38))
+
+        if shared["show_teaching_overlay"]:
+            draw_teaching_overlay(screen, font_title, font_body)
+
+        pygame.display.flip()
+        clock.tick(30)
+
+    shared["running"] = False
+    hardware.close()
+    remote_server.shutdown()
+    remote_server.server_close()
+    pygame.mixer.music.stop()
+    pygame.quit()
+
+
+if __name__ == "__main__":
+    configure_console_output()
+    if sys.argv[1:] == ["--download-speech-model"]:
+        download_speech_model()
+    elif sys.argv[1:]:
+        raise SystemExit("Usage: python talking_robot_lab.py [--download-speech-model]")
+    else:
+        ui_loop()

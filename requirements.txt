@@ -1,0 +1,11 @@
+SpeechRecognition
+PyAudio
+ollama
+edge-tts
+pygame
+aiohttp
+httpx
+faster-whisper
+huggingface-hub<1.0
+click<8.2
+av<19
