@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, Optional
 
 import aiohttp
 import edge_tts
@@ -369,7 +369,7 @@ def microphone_source():
         raise ValueError("MICROPHONE_DEVICE_INDEX must be an integer") from error
 
 
-def listen(language_code_override: str = None):
+def listen(language_code_override: Optional[str] = None):
     recognizer = sr.Recognizer()
     language_code = language_code_override or shared["language"]
     language_revision = shared["language_revision"]
