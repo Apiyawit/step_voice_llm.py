@@ -740,7 +740,6 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
 <button id="voice" type="button">เริ่มสนทนาด้วยเสียง</button>
 <textarea id="question" maxlength="1000" required placeholder="พิมพ์หรือพูดคำถาม..."></textarea>
 <button id="submit" type="submit">ส่งคำถาม</button>
-<p id="voice-help">กดเริ่มบันทึกเสียง แล้วกดหยุดเพื่อส่งคำถาม บันทึกได้ไม่เกิน 15 วินาที ก่อนใช้ครั้งแรกให้ติดตั้ง requirements.txt แล้วรัน python talking_robot_lab.py --download-speech-model ขณะเชื่อมต่ออินเทอร์เน็ต</p>
 </form>
 <div class="card">
 <p id="status" role="status">พร้อมรับคำถาม</p>
@@ -752,7 +751,6 @@ const button = document.getElementById("submit");
 const voiceButton = document.getElementById("voice");
 const speechLanguage = document.getElementById("speech-language");
 const speechLanguageLabel = document.getElementById("speech-language-label");
-const voiceHelp = document.getElementById("voice-help");
 const pageHeading = document.querySelector("h1");
 const status = document.getElementById("status");
 const supportsAudioRecording = Boolean(
@@ -780,9 +778,6 @@ function updatePageTitle() {
   speechLanguageLabel.textContent = isEnglish ? "Language" : "ภาษาที่ใช้พูด";
   question.placeholder = isEnglish ? "Type or ask question..." : "พิมพ์หรือพูดคำถาม...";
   button.textContent = isEnglish ? "Submit a question" : "ส่งคำถาม";
-  voiceHelp.textContent = isEnglish
-    ? "Start recording, then stop to send your question. Recording is limited to 15 seconds. Install requirements.txt and run python talking_robot_lab.py --download-speech-model once while online."
-    : "กดเริ่มบันทึกเสียง แล้วกดหยุดเพื่อส่งคำถาม บันทึกได้ไม่เกิน 15 วินาที ก่อนใช้ครั้งแรกให้ติดตั้ง requirements.txt แล้วรัน python talking_robot_lab.py --download-speech-model ขณะเชื่อมต่ออินเทอร์เน็ต";
   if (status.textContent === "พร้อมรับคำถาม" || status.textContent === "Ready for questions") {
     status.textContent = isEnglish ? "Ready for questions" : "พร้อมรับคำถาม";
   }
