@@ -52,6 +52,7 @@ LANGUAGES = {
             "หากคำถามได้รับการถอดเสียงอาจมีการสะกดผิด ให้ใช้บริบทและคำที่ใกล้เคียง "
             "เพื่อแก้ความหมายให้ถูกต้อง แต่ห้ามเดาข้อมูลที่ไม่มีหลักฐาน หากไม่แน่ใจให้ถามซ้ำ "
             "โดยเฉพาะคำธรรมะและพจนานุกรมทางพระพุทธศาสนาต้องสะกดให้ถูก เช่น ศีล 5 สังขาร อริยสัจ "
+            "หากถามถึงรายการหลักธรรมที่มีจำนวนแน่นอน ต้องแจกแจงเป็นข้อและตอบให้ครบทุกข้อ "
         ),
         "greeting": "เจริญพรครับ วันนี้ขอชวนมาฟังธรรมะสั้น ๆ เพื่อตั้งสติและผ่อนคลายจิตใจกันครับ",
         "project_summary": (
@@ -60,6 +61,16 @@ LANGUAGES = {
             "สอง รู้จักกตัญญูกตเวทีต่อผู้มีพระคุณและสิ่งดีงามรอบตัว "
             "สาม มีเมตตาและให้อภัย ลดความโกรธและความยึดมั่นในใจ "
             "และสี่ พากเพียรทำกุศล ละเว้นความชั่ว และทำจิตใจให้ผ่องใสครับ"
+        ),
+        "eightfold_path": (
+            "มรรค 8 หรืออริยมรรคมีองค์แปด ประกอบด้วย "
+            "1. สัมมาทิฏฐิ 2. สัมมาสังกัปปะ 3. สัมมาวาจา 4. สัมมากัมมันตะ "
+            "5. สัมมาอาชีวะ 6. สัมมาวายามะ 7. สัมมาสติ และ 8. สัมมาสมาธิ"
+        ),
+        "iddhipada_four": (
+            "อิทธิบาท 4 คือหลักธรรมแห่งความสำเร็จ ประกอบด้วย "
+            "1. ฉันทะ คือความพอใจในสิ่งที่ทำ 2. วิริยะ คือความเพียร "
+            "3. จิตตะ คือความตั้งใจเอาใจใส่ และ 4. วิมังสา คือการไตร่ตรองตรวจสอบ"
         ),
         "teaching_guide_1": (
                     "บทสอนธรรมะชุดที่หนึ่ง สติและความสงบในชีวิตประจำวัน "
@@ -104,6 +115,15 @@ LANGUAGES = {
             "Two, cultivate gratitude toward those who have helped you and the good things around you. "
             "Three, practice loving kindness and forgiveness to ease anger and attachment in the mind. "
             "And four, strive to do wholesome deeds, avoid unwholesome actions, and keep the mind pure and clear."
+        ),
+        "eightfold_path": (
+            "The Noble Eightfold Path consists of 1. Right View, 2. Right Intention, "
+            "3. Right Speech, 4. Right Action, 5. Right Livelihood, 6. Right Effort, "
+            "7. Right Mindfulness, and 8. Right Concentration."
+        ),
+        "iddhipada_four": (
+            "The four bases of accomplishment are 1. Chanda (desire), 2. Viriya (effort), "
+            "3. Citta (focused intention), and 4. Vimamsa (investigation)."
         ),
         "teaching_guide_1": (
             "Dhamma teaching set one covers mindfulness and peace in daily life. "
@@ -409,6 +429,19 @@ def ask_llm(prompt_text: str, language_code: str, expected_revision: int) -> str
     normalized = prompt_text.casefold()
 
     if language_code == "th":
+        iddhipada_phrases = ("อิทธิบาท 4", "อิทธิบาท4", "อิทธิบาทสี่")
+        if any(phrase in normalized for phrase in iddhipada_phrases):
+            return language["iddhipada_four"]
+        eightfold_path_phrases = (
+            "มรรค 8",
+            "มรรค8",
+            "มรรคแปด",
+            "อริยมรรคมีองค์แปด",
+            "อริยมรรค 8",
+            "อริยมรรค8",
+        )
+        if any(phrase in normalized for phrase in eightfold_path_phrases):
+            return language["eightfold_path"]
         dhamma_request = (
             "สอนธรรมะหน่อย",
             "สอนธรรมะให้หน่อย",
@@ -418,6 +451,10 @@ def ask_llm(prompt_text: str, language_code: str, expected_revision: int) -> str
         )
         if any(phrase in normalized for phrase in dhamma_request):
             return language["project_summary"]
+    elif "eightfold path" in normalized:
+        return language["eightfold_path"]
+    elif "iddhipada" in normalized or "four bases of accomplishment" in normalized:
+        return language["iddhipada_four"]
     if language_code == "en":
         if any(phrase in normalized for phrase in ("teach dhamma", "dhamma teaching", "teach me dhamma")):
             return language["project_summary"]
@@ -447,7 +484,7 @@ def ask_llm(prompt_text: str, language_code: str, expected_revision: int) -> str
             messages=messages,
             think=False,
             keep_alive="30m",
-            options={"num_predict": 32, "temperature": 0.1, "top_p": 0.85},
+            options={"num_predict": 256, "temperature": 0.1, "top_p": 0.85},
         )
         answer = res["message"]["content"].replace("*", "").replace("#", "").strip()
         if len(answer_cache) >= 100:
@@ -727,6 +764,7 @@ textarea { min-height: 6.5rem; }
 button { margin-top: .75rem; padding: .65rem 1.1rem; border-radius: 6px; border: none; background: #38bdf8; color: #0f172a; font-weight: bold; cursor: pointer; }
 button:disabled { opacity: 0.6; cursor: not-allowed; }
 .card { background: #1e293b; padding: 1rem; border-radius: 8px; margin-top: 1rem; }
+#status { overflow-x: auto; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -753,6 +791,15 @@ const speechLanguage = document.getElementById("speech-language");
 const speechLanguageLabel = document.getElementById("speech-language-label");
 const pageHeading = document.querySelector("h1");
 const status = document.getElementById("status");
+status.addEventListener("wheel", (event) => {
+  const maxScrollLeft = status.scrollWidth - status.clientWidth;
+  if (maxScrollLeft <= 0 || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+  const nextScrollLeft = Math.max(0, Math.min(maxScrollLeft, status.scrollLeft + event.deltaY));
+  if (nextScrollLeft !== status.scrollLeft) {
+    status.scrollLeft = nextScrollLeft;
+    event.preventDefault();
+  }
+}, { passive: false });
 const supportsAudioRecording = Boolean(
   navigator.mediaDevices &&
   navigator.mediaDevices.getUserMedia &&
