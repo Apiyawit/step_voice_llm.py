@@ -1,8 +1,8 @@
 import asyncio
 import ipaddress
 import json
-import os
 import math
+import os
 import platform
 import random
 import tempfile
@@ -10,13 +10,18 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Protocol, cast
+
 import aiohttp
-import httpx
-import pygame
-import speech_recognition as sr
-import ollama
 import edge_tts
 from edge_tts.exceptions import EdgeTTSException
+import httpx
+import ollama
+import pygame
+import speech_recognition as sr
+
+from dhamma_db import get_playlist_by_category, init_db, search_dhamma
+
+init_db()
 
 DEFAULT_MODEL = (
     "qwen2.5:1.5b"
@@ -47,17 +52,17 @@ LANGUAGES = {
             "บทสอนธรรมะชุดที่หนึ่ง สติและความสงบในชีวิตประจำวัน "
             "เน้นการรู้ลมหายใจเข้าออก การตั้งสติเมื่อใจฟุ้งซ่าน "
             "การไม่ไหลตามอารมณ์โกรธหรือกังวล และการกลับมาอยู่กับปัจจุบันครับ"
-                ),
+        ),
         "teaching_guide_2": (
             "บทสอนธรรมะชุดที่สอง การปล่อยวาง ความเมตตา และทางสายกลาง "
             "เน้นการยอมรับสิ่งที่ผ่านไปแล้ว การแผ่เมตตาและให้อภัย "
             "การเดินสายกลางไม่ตึงหรือหย่อนเกินไป และการหมั่นทำความดีให้สม่ำเสมอครับ"
-                ),
+        ),
         "teaching_guide_3": (
             "บทสอนธรรมะชุดที่สาม ความกตัญญู ขันติ และอิทธิบาทสี่ "
             "เน้นการระลึกถึงพระคุณของผู้มีอุปการะคุณ การอดทนอดกลั้นต่อคำพูดและการกระทำ "
             "การมีความพอใจรักในสิ่งที่ดีงาม มีความเพียรพยายาม ตั้งใจจริง และหมั่นพิจารณาหาเหตุผลครับ"
-                ),
+        ),
         "teaching_guide_4": (
             "บทสอนธรรมะชุดที่สี่ การเข้าใจความทุกข์ หนทางดับทุกข์ และใจที่ผ่องใส "
             "เน้นการรู้จักสาเหตุของความทุกข์คือความอยากและความยึดมั่น "
@@ -123,8 +128,10 @@ audio_lock = threading.Lock()
 announcement_condition = threading.Condition()
 remote_question_lock = threading.Lock()
 
+
 class _GoogleSpeechRecognizer(Protocol):
     def recognize_google(self, audio_data: sr.AudioData, language: str = "en-US") -> str: ...
+
 
 def microphone_source():
     device_index = os.getenv("MICROPHONE_DEVICE_INDEX")
@@ -135,9 +142,11 @@ def microphone_source():
     except ValueError as error:
         raise ValueError("MICROPHONE_DEVICE_INDEX must be an integer") from error
 
+
 async def save_tts(text, voice_name, audio_path, rate="-20%"):
     tts = edge_tts.Communicate(text, voice_name, rate=rate)
     await tts.save(audio_path)
+
 
 def speak(text, language_code=None, expected_revision=None):
     if expected_revision is None:
@@ -174,6 +183,7 @@ def speak(text, language_code=None, expected_revision=None):
         if os.path.exists(audio_path):
             os.remove(audio_path)
 
+
 def listen():
     recognizer = sr.Recognizer()
     with microphone_source() as source:
@@ -194,15 +204,17 @@ def listen():
         except Exception:
             return None, shared["language"], shared["language_revision"]
 
+
 def think(user_text, language_code=None):
     shared["status"] = "กำลังคิด..."
     lang_code = language_code or shared["language"]
     language = LANGUAGES[lang_code]
-    normalized = user_text.casefold()
-    if any(k in normalized for k in ("สิ่งที่ต้องได้", "โปรเจค", "คู่มือ", "deliverable", "project")):
-        summary = language.get("project_summary")
-        if summary:
-            return summary
+
+    db_hit = search_dhamma(user_text, lang_code)
+    if db_hit is not None:
+        _, answer = db_hit
+        return answer
+
     res = ollama.chat(
         model=MODEL_NAME,
         messages=[
@@ -214,6 +226,7 @@ def think(user_text, language_code=None):
     )
     return res["message"]["content"].replace("*", "").replace("#", "").strip()
 
+
 def process_remote_question(question):
     with remote_question_lock:
         language_code = shared["language"]
@@ -224,17 +237,21 @@ def process_remote_question(question):
         speak(answer, language_code, revision)
         return revision == shared["language_revision"]
 
-def speak_project_material(language_code, revision):
-    language = LANGUAGES[language_code]
-    summary = language.get("project_summary")
-    if summary and revision == shared["language_revision"]:
-        speak(summary, language_code, revision)
 
-    for guide_key in ("teaching_guide_1", "teaching_guide_2"):
-        guide = language.get(guide_key)
-        if not guide or revision != shared["language_revision"]:
+def speak_project_material(language_code, revision):
+    playlist = get_playlist_by_category(language_code, ("overview", "teaching_guide"), limit=3)
+    if not playlist:
+        language = LANGUAGES[language_code]
+        playlist = [
+            language[key]
+            for key in ("project_summary", "teaching_guide_1", "teaching_guide_2")
+            if language.get(key)
+        ]
+    for text in playlist:
+        if revision != shared["language_revision"]:
             break
-        speak(guide, language_code, revision)
+        speak(text, language_code, revision)
+
 
 def announce_language(language_code, revision):
     try:
@@ -245,6 +262,7 @@ def announce_language(language_code, revision):
             if revision == shared["language_revision"]:
                 shared["announcement_completed_revision"] = revision
             announcement_condition.notify_all()
+
 
 def bot_loop():
     time.sleep(0.5)
@@ -308,6 +326,7 @@ def bot_loop():
             continue
         speak(ans, active_language, active_revision)
 
+
 def language_from_key_event(event):
     scancode = getattr(event, "scancode", None)
     if event.key == pygame.K_t or scancode == pygame.KSCAN_T:
@@ -315,6 +334,7 @@ def language_from_key_event(event):
     if event.key == pygame.K_e or scancode == pygame.KSCAN_E:
         return "en"
     return None
+
 
 def switch_language(language_code):
     if language_code == shared["language"]:
@@ -331,6 +351,7 @@ def switch_language(language_code):
         daemon=True,
     ).start()
     return True
+
 
 REMOTE_CHAT_PAGE = """<!doctype html>
 <html lang="th">
@@ -470,6 +491,7 @@ form.addEventListener("submit", async (event) => {
 </body>
 </html>"""
 
+
 class RemoteChatHandler(BaseHTTPRequestHandler):
     def _is_lan_client(self):
         try:
@@ -556,8 +578,10 @@ class RemoteChatHandler(BaseHTTPRequestHandler):
             return
         self._send_json(200, "หุ่นยนต์ตอบแล้ว")
 
+
 class RemoteChatServer(ThreadingHTTPServer):
     daemon_threads = False
+
 
 def start_remote_chat_server():
     port_value = os.getenv("ROBOT_CHAT_PORT", "8765")
@@ -574,6 +598,7 @@ def start_remote_chat_server():
         f"Open http://<robot-private-ip>:{port} from the same LAN."
     )
     return server
+
 
 def ui_loop():
     pygame.init()
@@ -656,6 +681,7 @@ def ui_loop():
     remote_server.server_close()
     pygame.mixer.music.stop()
     pygame.quit()
+
 
 if __name__ == "__main__":
     ui_loop()

@@ -11,13 +11,18 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Protocol, cast
+
 import aiohttp
-import httpx
-import pygame
-import speech_recognition as sr
-import ollama
 import edge_tts
 from edge_tts.exceptions import EdgeTTSException
+import httpx
+import ollama
+import pygame
+import speech_recognition as sr
+
+from dhamma_db import get_playlist_by_category, init_db, search_dhamma
+
+init_db()
 
 DEFAULT_MODEL = (
     "qwen2.5:1.5b"
@@ -124,8 +129,10 @@ audio_lock = threading.Lock()
 announcement_condition = threading.Condition()
 remote_question_lock = threading.Lock()
 
+
 class _GoogleSpeechRecognizer(Protocol):
     def recognize_google(self, audio_data: sr.AudioData, language: str = "en-US") -> str: ...
+
 
 def microphone_source():
     device_index = os.getenv("MICROPHONE_DEVICE_INDEX")
@@ -135,6 +142,7 @@ def microphone_source():
         return sr.Microphone(device_index=int(device_index))
     except ValueError as error:
         raise ValueError("MICROPHONE_DEVICE_INDEX must be an integer") from error
+
 
 def listen():
     recognizer = sr.Recognizer()
@@ -164,20 +172,17 @@ def listen():
             print(f"บริการแปลงเสียงไม่พร้อมใช้งาน: {error}")
             return None, language_code, language_revision
 
+
 def ask_llm(prompt_text, language_code):
     print("🧠 กำลังคิดคำตอบ...")
     language = LANGUAGES[language_code]
-    normalized = prompt_text.casefold()
-    if any(word in normalized for word in ("หลักธรรม", "สรุปธรรมะ", "ธรรมะทั้งหมด", "dhamma", "project")):
-        return language["project_summary"]
-    if any(word in normalized for word in ("ชุดที่ 1", "ชุดที่หนึ่ง", "สติ", "set 1", "guide 1")):
-        return language["teaching_guide_1"]
-    if any(word in normalized for word in ("ชุดที่ 2", "ชุดที่สอง", "ปล่อยวาง", "เมตตา", "set 2", "guide 2")):
-        return language["teaching_guide_2"]
-    if any(word in normalized for word in ("ชุดที่ 3", "ชุดที่สาม", "กตัญญู", "ขันติ", "set 3", "guide 3")):
-        return language["teaching_guide_3"]
-    if any(word in normalized for word in ("ชุดที่ 4", "ชุดที่สี่", "ดับทุกข์", "อริยสัจ", "set 4", "guide 4")):
-        return language["teaching_guide_4"]
+
+    db_hit = search_dhamma(prompt_text, language_code)
+    if db_hit is not None:
+        _, answer = db_hit
+        print(f"หุ่นยนต์ (DB): {answer}")
+        return answer
+
     res = ollama.chat(
         model=MODEL_NAME,
         messages=[
@@ -190,6 +195,7 @@ def ask_llm(prompt_text, language_code):
     answer = res["message"]["content"].replace("*", "").replace("#", "").strip()
     print(f"หุ่นยนต์: {answer}")
     return answer
+
 
 async def save_tts(text, voice_name, audio_path, rate="-20%"):
     tts = edge_tts.Communicate(
@@ -217,6 +223,7 @@ async def save_tts(text, voice_name, audio_path, rate="-20%"):
                         )
                     )
     return word_boundaries
+
 
 def speak(text, language_code=None, expected_revision=None):
     if expected_revision is None:
@@ -262,6 +269,7 @@ def speak(text, language_code=None, expected_revision=None):
         if os.path.exists(audio_path):
             os.remove(audio_path)
 
+
 def process_remote_question(question):
     with remote_question_lock:
         language_code = shared["language"]
@@ -272,22 +280,21 @@ def process_remote_question(question):
         speak(answer, language_code, revision)
         return revision == shared["language_revision"]
 
-def speak_project_material(language_code, revision):
-    language = LANGUAGES[language_code]
-    summary = language.get("project_summary")
-    if summary and revision == shared["language_revision"]:
-        speak(summary, language_code, revision)
 
-    for guide_key in (
-        "teaching_guide_1",
-        "teaching_guide_2",
-        "teaching_guide_3",
-        "teaching_guide_4",
-    ):
-        guide = language.get(guide_key)
-        if not guide or revision != shared["language_revision"]:
+def speak_project_material(language_code, revision):
+    playlist = get_playlist_by_category(language_code, ("overview", "teaching_guide"))
+    if not playlist:
+        language = LANGUAGES[language_code]
+        playlist = [
+            language[key]
+            for key in ("project_summary", "teaching_guide_1", "teaching_guide_2", "teaching_guide_3", "teaching_guide_4")
+            if language.get(key)
+        ]
+    for text in playlist:
+        if revision != shared["language_revision"]:
             break
-        speak(guide, language_code, revision)
+        speak(text, language_code, revision)
+
 
 def announce_language(language_code, revision):
     try:
@@ -298,6 +305,7 @@ def announce_language(language_code, revision):
             if revision == shared["language_revision"]:
                 shared["announcement_completed_revision"] = revision
             announcement_condition.notify_all()
+
 
 def bot_loop():
     time.sleep(0.5)
@@ -361,6 +369,7 @@ def bot_loop():
         if shared["language_revision"] == active_revision:
             speak(answer, active_language, active_revision)
 
+
 def language_from_key_event(event):
     scancode = getattr(event, "scancode", None)
     if event.key == pygame.K_t or scancode == pygame.KSCAN_T:
@@ -368,6 +377,7 @@ def language_from_key_event(event):
     if event.key == pygame.K_e or scancode == pygame.KSCAN_E:
         return "en"
     return None
+
 
 def switch_language(language_code):
     if language_code == shared["language"]:
@@ -384,6 +394,7 @@ def switch_language(language_code):
     ).start()
     return True
 
+
 def mouth_open_at(position_ms):
     for start_ms, duration_ms, word in shared["speech_timing"]:
         elapsed_ms = position_ms - start_ms
@@ -397,6 +408,7 @@ def mouth_open_at(position_ms):
             openness *= 0.9
         return openness
     return 0.0
+
 
 REMOTE_CHAT_PAGE = """<!doctype html>
 <html lang="th">
@@ -536,6 +548,7 @@ form.addEventListener("submit", async (event) => {
 </body>
 </html>"""
 
+
 class RemoteChatHandler(BaseHTTPRequestHandler):
     def _is_lan_client(self):
         try:
@@ -622,8 +635,10 @@ class RemoteChatHandler(BaseHTTPRequestHandler):
             return
         self._send_json(200, "หุ่นยนต์ตอบแล้ว")
 
+
 class RemoteChatServer(ThreadingHTTPServer):
     daemon_threads = False
+
 
 def start_remote_chat_server():
     port_value = os.getenv("ROBOT_CHAT_PORT", "8765")
@@ -640,6 +655,7 @@ def start_remote_chat_server():
         f"Open http://<robot-private-ip>:{port} from the same LAN."
     )
     return server
+
 
 def ui_loop():
     pygame.init()
@@ -751,6 +767,7 @@ def ui_loop():
     remote_server.server_close()
     pygame.mixer.music.stop()
     pygame.quit()
+
 
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):

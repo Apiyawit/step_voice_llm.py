@@ -23,6 +23,16 @@ import ollama
 import pygame
 import speech_recognition as sr
 
+from dhamma_db import (
+    get_playlist_by_category,
+    get_teaching_by_key,
+    init_db,
+    log_dhamma_interaction,
+    search_dhamma,
+)
+
+init_db()
+
 DEFAULT_MODEL = (
     "qwen2.5:1.5b"
     if platform.machine().lower().startswith(("arm", "aarch"))
@@ -73,9 +83,9 @@ LANGUAGES = {
             "3. จิตตะ คือความตั้งใจเอาใจใส่ และ 4. วิมังสา คือการไตร่ตรองตรวจสอบ"
         ),
         "teaching_guide_1": (
-                    "บทสอนธรรมะชุดที่หนึ่ง สติและความสงบในชีวิตประจำวัน "
-                    "เน้นการรู้ลมหายใจเข้าออก การตั้งสติเมื่อใจฟุ้งซ่าน "
-                    "การไม่ไหลตามอารมณ์โกรธหรือกังวล และการกลับมาอยู่กับปัจจุบันครับ"
+            "บทสอนธรรมะชุดที่หนึ่ง สติและความสงบในชีวิตประจำวัน "
+            "เน้นการรู้ลมหายใจเข้าออก การตั้งสติเมื่อใจฟุ้งซ่าน "
+            "การไม่ไหลตามอารมณ์โกรธหรือกังวล และการกลับมาอยู่กับปัจจุบันครับ"
         ),
         "teaching_guide_2": (
             "บทสอนธรรมะชุดที่สอง การปล่อยวาง ความเมตตา และทางสายกลาง "
@@ -347,7 +357,13 @@ class HardwareController:
                 pass
 
 
-def log_interaction(source: str, language_code: str, question: str, answer: str):
+def log_interaction(
+    source: str,
+    language_code: str,
+    question: str,
+    answer: str,
+    matched_topic: Optional[str] = None,
+):
     record = {
         "timestamp": datetime.datetime.now().isoformat(timespec="seconds"),
         "source": source,
@@ -355,12 +371,25 @@ def log_interaction(source: str, language_code: str, question: str, answer: str)
         "model": MODEL_NAME,
         "question": question,
         "answer": answer,
+        "matched_topic": matched_topic,
     }
     try:
         with log_lock, open(LOG_FILE, "a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
     except OSError as exc:
         print(f"[Log] Failed to write log: {exc}")
+
+    try:
+        log_dhamma_interaction(
+            source=source,
+            lang=language_code,
+            model=MODEL_NAME,
+            question=question,
+            answer=answer,
+            matched_topic=matched_topic,
+        )
+    except Exception as exc:
+        print(f"[DB] Failed to write interaction log: {exc}")
 
 
 def microphone_source():
@@ -422,57 +451,28 @@ def question_language_code(question: str, fallback_language: str) -> str:
     return fallback_language
 
 
-def ask_llm(prompt_text: str, language_code: str, expected_revision: int) -> str:
+def ask_llm_with_topic(
+    prompt_text: str,
+    language_code: str,
+    expected_revision: int,
+) -> tuple[str, Optional[str]]:
     shared["status"] = "กำลังคิดคำตอบ..."
     print("[LLM] กำลังคิดคำตอบ...")
     language = LANGUAGES[language_code]
-    normalized = prompt_text.casefold()
 
-    if language_code == "th":
-        iddhipada_phrases = ("อิทธิบาท 4", "อิทธิบาท4", "อิทธิบาทสี่")
-        if any(phrase in normalized for phrase in iddhipada_phrases):
-            return language["iddhipada_four"]
-        eightfold_path_phrases = (
-            "มรรค 8",
-            "มรรค8",
-            "มรรคแปด",
-            "อริยมรรคมีองค์แปด",
-            "อริยมรรค 8",
-            "อริยมรรค8",
-        )
-        if any(phrase in normalized for phrase in eightfold_path_phrases):
-            return language["eightfold_path"]
-        dhamma_request = (
-            "สอนธรรมะหน่อย",
-            "สอนธรรมะให้หน่อย",
-            "สอนธรรมหน่อย",
-            "สอนคำธรรมะหน่อย",
-            "สอนคำมากหน่อย",
-        )
-        if any(phrase in normalized for phrase in dhamma_request):
-            return language["project_summary"]
-    elif "eightfold path" in normalized:
-        return language["eightfold_path"]
-    elif "iddhipada" in normalized or "four bases of accomplishment" in normalized:
-        return language["iddhipada_four"]
-    if language_code == "en":
-        if any(phrase in normalized for phrase in ("teach dhamma", "dhamma teaching", "teach me dhamma")):
-            return language["project_summary"]
-
-    if any(word in normalized for word in ("สิ่งที่ต้องได้", "โปรเจค", "คู่มือ", "deliverable", "project")):
-        return language["project_summary"]
-    if any(word in normalized for word in ("สอนชุดที่ 1", "พื้นฐานเสียง", "guide 1", "step 1")):
-        return language["teaching_guide_1"]
-    if any(word in normalized for word in ("สอนชุดที่ 2", "เต็มรูปแบบ", "guide 2", "step 2")):
-        return language["teaching_guide_2"]
+    db_hit = search_dhamma(prompt_text, language_code)
+    if db_hit is not None:
+        topic_key, answer = db_hit
+        print(f"หุ่นยนต์ (DB:{topic_key}): {answer}")
+        return answer, topic_key
 
     if expected_revision != shared["language_revision"]:
-        return ""
+        return "", None
 
     cache_key = f"{language_code}:{prompt_text.strip().casefold()}"
     cached_answer = answer_cache.get(cache_key)
     if cached_answer:
-        return cached_answer
+        return cached_answer, None
 
     try:
         messages = [{"role": "system", "content": language["system_prompt"]}]
@@ -491,10 +491,15 @@ def ask_llm(prompt_text: str, language_code: str, expected_revision: int) -> str
             answer_cache.clear()
         answer_cache[cache_key] = answer
         print(f"หุ่นยนต์: {answer}")
-        return answer
+        return answer, None
     except Exception as exc:
         print(f"[LLM] Ollama error: {exc}")
-        return language["llm_error"]
+        return language["llm_error"], None
+
+
+def ask_llm(prompt_text: str, language_code: str, expected_revision: int) -> str:
+    answer, _ = ask_llm_with_topic(prompt_text, language_code, expected_revision)
+    return answer
 
 
 def remember_conversation_turn(
@@ -611,12 +616,12 @@ def process_remote_question(question: str) -> bool:
         language_code = question_language_code(question, shared["language"])
         revision = shared["language_revision"]
         shared["last_question"] = question
-        answer = ask_llm(question, language_code, revision)
+        answer, matched_topic = ask_llm_with_topic(question, language_code, revision)
         if revision != shared["language_revision"] or not answer:
             return False
         shared["last_answer"] = answer
         remember_conversation_turn(question, answer, language_code, revision)
-        log_interaction("web_remote", language_code, question, answer)
+        log_interaction("web_remote", language_code, question, answer, matched_topic)
         threading.Thread(
             target=speak,
             args=(answer, language_code, revision),
@@ -626,10 +631,16 @@ def process_remote_question(question: str) -> bool:
 
 
 def speak_project_material(language_code: str, revision: int):
-    language = LANGUAGES[language_code]
-    for key in ("project_summary", "teaching_guide_1", "teaching_guide_2"):
-        text = language.get(key)
-        if not text or revision != shared["language_revision"]:
+    playlist = get_playlist_by_category(language_code, ("overview", "teaching_guide"), limit=3)
+    if not playlist:
+        language = LANGUAGES[language_code]
+        playlist = [
+            language[key]
+            for key in ("project_summary", "teaching_guide_1", "teaching_guide_2")
+            if language.get(key)
+        ]
+    for text in playlist:
+        if revision != shared["language_revision"]:
             break
         shared["last_answer"] = text
         speak(text, language_code, revision)
@@ -697,12 +708,12 @@ def bot_loop():
 
         answer_language = question_language_code(question, active_language)
         with conversation_lock:
-            answer = ask_llm(question, answer_language, active_revision)
+            answer, matched_topic = ask_llm_with_topic(question, answer_language, active_revision)
             if shared["language_revision"] != active_revision or not answer:
                 continue
             shared["last_answer"] = answer
             remember_conversation_turn(question, answer, answer_language, active_revision)
-            log_interaction("microphone", answer_language, question, answer)
+            log_interaction("microphone", answer_language, question, answer, matched_topic)
             speak(answer, answer_language, active_revision)
 
 
@@ -1230,7 +1241,10 @@ def draw_summary_overlay(screen, font_title, font_summary):
     title_surface = font_title.render(title, True, (125, 211, 252))
     screen.blit(title_surface, (55, 55))
 
-    summary = LANGUAGES[language_code]["project_summary"]
+    summary = (
+        get_teaching_by_key("project_summary", language_code)
+        or LANGUAGES[language_code]["project_summary"]
+    )
     max_width = w - 110
     lines = []
     current_line = ""
