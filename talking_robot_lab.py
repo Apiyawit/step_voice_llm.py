@@ -764,7 +764,7 @@ textarea { min-height: 6.5rem; }
 button { margin-top: .75rem; padding: .65rem 1.1rem; border-radius: 6px; border: none; background: #38bdf8; color: #0f172a; font-weight: bold; cursor: pointer; }
 button:disabled { opacity: 0.6; cursor: not-allowed; }
 .card { background: #1e293b; padding: 1rem; border-radius: 8px; margin-top: 1rem; }
-#status { overflow-x: auto; white-space: nowrap; }
+#status { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -791,15 +791,6 @@ const speechLanguage = document.getElementById("speech-language");
 const speechLanguageLabel = document.getElementById("speech-language-label");
 const pageHeading = document.querySelector("h1");
 const status = document.getElementById("status");
-status.addEventListener("wheel", (event) => {
-  const maxScrollLeft = status.scrollWidth - status.clientWidth;
-  if (maxScrollLeft <= 0 || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-  const nextScrollLeft = Math.max(0, Math.min(maxScrollLeft, status.scrollLeft + event.deltaY));
-  if (nextScrollLeft !== status.scrollLeft) {
-    status.scrollLeft = nextScrollLeft;
-    event.preventDefault();
-  }
-}, { passive: false });
 const supportsAudioRecording = Boolean(
   navigator.mediaDevices &&
   navigator.mediaDevices.getUserMedia &&
