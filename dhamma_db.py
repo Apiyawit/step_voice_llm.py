@@ -2,7 +2,8 @@ import datetime
 import os
 import sqlite3
 import threading
-from typing import Optional
+from contextlib import contextmanager
+from typing import Generator, Optional
 
 DEFAULT_DB_PATH = os.getenv("DHAMMA_DB_PATH", "dhamma.db")
 _db_write_lock = threading.Lock()
@@ -253,10 +254,17 @@ INITIAL_TEACHINGS = [
 ]
 
 
-def _connect(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
+@contextmanager
+def _connect(
+    db_path: str = DEFAULT_DB_PATH,
+) -> Generator[sqlite3.Connection, None, None]:
     conn = sqlite3.connect(db_path, timeout=10.0)
     conn.row_factory = sqlite3.Row
-    return conn
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 def init_db(db_path: str = DEFAULT_DB_PATH) -> None:
@@ -373,6 +381,9 @@ def search_dhamma(
         title_kw = row["title"].strip().casefold()
         if title_kw:
             raw_keywords.append(title_kw)
+            title_parts = title_kw.rsplit(maxsplit=1)
+            if len(title_parts) == 2 and title_parts[1].isdigit():
+                raw_keywords.append(title_parts[0])
 
         for kw in raw_keywords:
             if kw in normalized:

@@ -665,7 +665,6 @@ def ui_loop():
     remote_server = start_remote_chat_server()
     pygame.display.set_caption("Step 1 Voice Assistant - T: Thai | E: English")
     clock = pygame.time.Clock()
-    font = pygame.font.SysFont("tlwgtypo", 26) or pygame.font.Font(None, 30)
     was_speaking = False
     next_blink_at = 0.0
     blink_started_at = None

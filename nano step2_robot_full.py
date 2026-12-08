@@ -239,7 +239,7 @@ def process_remote_question(question):
 
 
 def speak_project_material(language_code, revision):
-    playlist = get_playlist_by_category(language_code, ("overview", "teaching_guide"), limit=3)
+    playlist = get_playlist_by_category(language_code, ("overview", "teaching_guide"))
     if not playlist:
         language = LANGUAGES[language_code]
         playlist = [
