@@ -1,14 +1,19 @@
 import asyncio
+import io
 import ipaddress
 import json
 import math
 import os
 import platform
 import random
+import shutil
+import socket
+import subprocess
 import sys
 import tempfile
 import threading
 import time
+import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Protocol, cast
 
@@ -21,6 +26,112 @@ import pygame
 import speech_recognition as sr
 
 from dhamma_db import get_playlist_by_category, init_db, search_dhamma
+
+ROBOT_MODE = os.getenv("ROBOT_MODE", "auto").strip().lower()  # "auto" | "online" | "offline"
+ASR_MODEL_NAME = os.getenv("ROBOT_ASR_MODEL", "medium")
+_asr_model = None
+_asr_lock = threading.Lock()
+
+
+def has_internet(timeout: float = 0.8) -> bool:
+    if ROBOT_MODE == "offline":
+        return False
+    if ROBOT_MODE == "online":
+        return True
+    for host in ("8.8.8.8", "1.1.1.1"):
+        try:
+            with socket.create_connection((host, 53), timeout=timeout):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def transcribe_offline_wav(wav_bytes: bytes, language_code: str) -> str:
+    global _asr_model
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    from faster_whisper import WhisperModel
+
+    with _asr_lock:
+        if _asr_model is None:
+            _asr_model = WhisperModel(
+                ASR_MODEL_NAME,
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=max(1, (os.cpu_count() or 2) // 2),
+            )
+        segments, _ = _asr_model.transcribe(
+            io.BytesIO(wav_bytes),
+            language=language_code,
+            beam_size=5,
+            vad_filter=True,
+            condition_on_previous_text=False,
+        )
+        return " ".join(seg.text.strip() for seg in segments).strip()
+
+
+def estimate_wav_timing(wav_path: str, text: str):
+    try:
+        with wave.open(wav_path, "rb") as wf:
+            frames = wf.getnframes()
+            rate = wf.getframerate() or 16000
+            total_ms = int((frames / rate) * 1000)
+    except Exception:
+        total_ms = max(800, len(text) * 90)
+    words = [w for w in text.split() if w] or [text]
+    step_ms = max(120, total_ms // max(1, len(words)))
+    timings = []
+    cur = 0
+    for w in words:
+        dur = min(step_ms, max(80, total_ms - cur))
+        if dur <= 0:
+            break
+        timings.append((cur, dur, w))
+        cur += dur
+    return timings
+
+
+def synthesize_offline_wav(text: str, wav_path: str, language_code: str) -> bool:
+    piper_bin = shutil.which("piper")
+    piper_model = (
+        os.getenv("PIPER_MODEL_TH")
+        if language_code == "th"
+        else os.getenv("PIPER_MODEL_EN")
+    ) or os.getenv("PIPER_MODEL_PATH")
+    if piper_bin and piper_model and os.path.exists(piper_model):
+        proc = subprocess.run(
+            [piper_bin, "--model", piper_model, "--output_file", wav_path],
+            input=text.encode("utf-8"),
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode == 0 and os.path.exists(wav_path) and os.path.getsize(wav_path) > 44:
+            return True
+
+    espeak_bin = shutil.which("espeak-ng") or shutil.which("espeak")
+    if espeak_bin:
+        voice = "th" if language_code == "th" else "en"
+        proc = subprocess.run(
+            [espeak_bin, "-v", voice, "-s", "145", "-w", wav_path, text],
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode == 0 and os.path.exists(wav_path) and os.path.getsize(wav_path) > 44:
+            return True
+
+    try:
+        import pyttsx3
+
+        engine = pyttsx3.init()
+        engine.setProperty("rate", 145)
+        engine.save_to_file(text, wav_path)
+        engine.runAndWait()
+        if os.path.exists(wav_path) and os.path.getsize(wav_path) > 44:
+            return True
+    except Exception:
+        pass
+    return False
+
 
 init_db()
 
@@ -156,11 +267,20 @@ def listen():
         try:
             audio = recognizer.listen(source, timeout=1, phrase_time_limit=10)
             shared["status"] = "กำลังแปลงเสียง..."
-            google_recognizer = cast(_GoogleSpeechRecognizer, recognizer)
-            text = google_recognizer.recognize_google(
-                audio,
-                language=language["recognition"],
-            )
+            text = ""
+            if has_internet():
+                try:
+                    google_recognizer = cast(_GoogleSpeechRecognizer, recognizer)
+                    text = google_recognizer.recognize_google(
+                        audio,
+                        language=language["recognition"],
+                    )
+                except Exception:
+                    text = transcribe_offline_wav(audio.get_wav_data(), language_code)
+            else:
+                text = transcribe_offline_wav(audio.get_wav_data(), language_code)
+            if not text:
+                return None, language_code, language_revision
             print(f"คุณ: {text}")
             return text, language_code, language_revision
         except sr.WaitTimeoutError:
@@ -174,7 +294,7 @@ def listen():
 
 
 def ask_llm(prompt_text, language_code):
-    print("🧠 กำลังคิดคำตอบ...")
+    print("กำลังคิดคำตอบ...")
     language = LANGUAGES[language_code]
 
     db_hit = search_dhamma(prompt_text, language_code)
@@ -228,19 +348,41 @@ async def save_tts(text, voice_name, audio_path, rate="-20%"):
 def speak(text, language_code=None, expected_revision=None):
     if expected_revision is None:
         expected_revision = shared["language_revision"]
-    language = LANGUAGES[language_code or shared["language"]]
-    with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as audio_file:
+    lang_code = language_code or shared["language"]
+    language = LANGUAGES[lang_code]
+    online_ready = has_internet()
+    suffix = ".mp3" if online_ready else ".wav"
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as audio_file:
         audio_path = audio_file.name
 
     try:
-        speech_timing = asyncio.run(
-            save_tts(
-                text,
-                language["voice"],
-                audio_path,
-                language["tts_rate"],
-            )
-        )
+        speech_timing = []
+        used_offline = False
+        if online_ready:
+            try:
+                speech_timing = asyncio.run(
+                    save_tts(
+                        text,
+                        language["voice"],
+                        audio_path,
+                        language["tts_rate"],
+                    )
+                )
+            except Exception:
+                used_offline = True
+        else:
+            used_offline = True
+
+        if used_offline:
+            if os.path.exists(audio_path):
+                os.remove(audio_path)
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as wav_file:
+                audio_path = wav_file.name
+            if not synthesize_offline_wav(text, audio_path, lang_code):
+                print("[TTS] ไม่พบโปรแกรม TTS ออฟไลน์ (ติดตั้ง piper หรือ espeak-ng)")
+                shared["status"] = "พร้อมฟัง..."
+                return
+            speech_timing = estimate_wav_timing(audio_path, text)
         if expected_revision != shared["language_revision"]:
             return
         with audio_lock:
