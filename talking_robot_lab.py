@@ -1022,6 +1022,12 @@ form.addEventListener("submit", (event) => {
   event.preventDefault();
   void processQuestion(question.value);
 });
+question.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    form.requestSubmit();
+  }
+});
 </script>
 </body>
 </html>"""
