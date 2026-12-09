@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,6 +27,29 @@ class SearchDhammaTests(unittest.TestCase):
                 if result is None:
                     self.fail(f"No teaching found for {question!r}")
                 self.assertEqual(result[0], expected_topic)
+
+    def test_corrected_summary_keywords_and_existing_database_migration(self):
+        connection = sqlite3.connect(self.db_path)
+        try:
+            connection.execute(
+                """
+                UPDATE dhamma_teachings
+                SET keywords = keywords || ',สอนคำธรรมะหน่อย,สอนคำมากหน่อย'
+                WHERE lang = 'th' AND topic_key = 'project_summary'
+                """
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        init_db(self.db_path)
+
+        result = search_dhamma("ช่วยสอนธรรมะหน่อย", db_path=self.db_path)
+        if result is None:
+            self.fail("Corrected summary keyword was not matched")
+        self.assertEqual(result[0], "project_summary")
+        self.assertIsNone(search_dhamma("สอนคำมากหน่อย", db_path=self.db_path))
+        self.assertIsNone(search_dhamma("สอนคำธรรมะหน่อย", db_path=self.db_path))
 
 
 if __name__ == "__main__":

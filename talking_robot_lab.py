@@ -364,15 +364,19 @@ def think(user_text, language_code=None):
     return res["message"]["content"].replace("*", "").replace("#", "").strip()
 
 
-def process_remote_question(question):
+def process_remote_question(question, language_code=None):
     with remote_question_lock:
-        language_code = shared["language"]
+        language_code = language_code or shared["language"]
         revision = shared["language_revision"]
         answer = think(question, language_code)
         if revision != shared["language_revision"]:
-            return False
-        speak(answer, language_code, revision)
-        return revision == shared["language_revision"]
+            return None
+        threading.Thread(
+            target=speak,
+            args=(answer, language_code, revision),
+            daemon=True,
+        ).start()
+        return answer
 
 
 def speak_project_material(language_code, revision):
@@ -495,17 +499,34 @@ REMOTE_CHAT_PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ถามหุ่นยนต์</title>
+<title>หุ่นยนต์สอนธรรมะ</title>
 <style>
-body { font: 16px sans-serif; max-width: 640px; margin: 3rem auto; padding: 0 1rem; }
-textarea { box-sizing: border-box; width: 100%; min-height: 7rem; }
-button { margin-top: .75rem; padding: .6rem 1rem; }
+:root { color-scheme: dark; --background: #12161f; --panel: #1e2a3d; --border: #35445a; --accent: #32b9ed; --text: #f1f5f9; --muted: #a8b2c1; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: var(--background); color: var(--text); font: 20px "Segoe UI", Tahoma, sans-serif; }
+.wrap { max-width: 1020px; margin: 0 auto; padding: 18px 20px 40px; }
+h1 { margin: 0 0 34px; font-size: clamp(34px, 4.2vw, 48px); line-height: 1.2; font-weight: 750; }
+label { display: block; margin-bottom: 10px; font-size: 20px; }
+select, textarea { width: 100%; border: 2px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); font: inherit; }
+select { height: 58px; padding: 0 18px; margin-bottom: 16px; }
+textarea { min-height: 156px; padding: 15px; margin-top: 8px; resize: vertical; font-size: 18px; }
+button { margin: 0 0 9px; padding: 15px 26px; border: 0; border-radius: 11px; background: var(--accent); color: #07131c; font: 700 20px "Segoe UI", Tahoma, sans-serif; cursor: pointer; }
+button:disabled { opacity: .6; cursor: not-allowed; }
+#submit { margin-top: 18px; }
+#status { display: flex; align-items: center; min-height: 126px; margin: 14px 0 0; padding: 22px; border-radius: 14px; background: var(--panel); font-size: 22px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .wrap { padding: 24px 16px 32px; }
+  h1 { margin-bottom: 28px; }
+  #status { min-height: 100px; padding: 18px; font-size: 19px; }
+  button { font-size: 18px; }
+}
 </style>
 </head>
 <body>
-<h1>ถามหุ่นยนต์</h1>
+<main class="wrap">
+<h1 id="page-title">หุ่นยนต์สอนธรรมะ</h1>
 <form id="ask-form">
-<label for="speech-language">ภาษาที่ใช้พูด</label>
+<label id="language-label" for="speech-language">ภาษาที่ใช้พูด</label>
 <select id="speech-language">
 <option value="th-TH">ไทย</option>
 <option value="en-US">English</option>
@@ -514,25 +535,98 @@ button { margin-top: .75rem; padding: .6rem 1rem; }
 <textarea id="question" maxlength="1000" required placeholder="พิมพ์หรือพูดคำถาม"></textarea>
 <button id="submit" type="submit">ส่งคำถาม</button>
 </form>
-<p id="status" role="status">กดเริ่มสนทนาด้วยเสียงครั้งเดียว แล้วพูดถามต่อได้ หรือพิมพ์คำถาม</p>
-<p>การถามด้วยเสียงใช้บริการแปลงเสียงของเบราว์เซอร์และต้องอนุญาตไมโครโฟน หากถูกบล็อกบนอุปกรณ์อื่น ให้ลองเปิด http://localhost:8765 บนเครื่องหุ่นยนต์ หรือใช้ไมค์บนแป้นพิมพ์</p>
+<section id="status" role="status">พร้อมรับคำถาม</section>
+</main>
 <script>
 const form = document.getElementById("ask-form");
 const question = document.getElementById("question");
 const button = document.getElementById("submit");
 const voiceButton = document.getElementById("voice");
 const speechLanguage = document.getElementById("speech-language");
+const languageLabel = document.getElementById("language-label");
+const pageTitle = document.getElementById("page-title");
 const status = document.getElementById("status");
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const translations = {
+  "th-TH": {
+    title: "หุ่นยนต์สอนธรรมะ",
+    language: "ภาษาที่ใช้พูด",
+    start: "เริ่มสนทนาด้วยเสียง",
+    stop: "หยุดสนทนาด้วยเสียง",
+    placeholder: "พิมพ์หรือพูดคำถาม",
+    submit: "ส่งคำถาม",
+    ready: "พร้อมรับคำถาม",
+    listening: "กำลังฟัง...",
+    starting: "กำลังเริ่มสนทนาด้วยเสียง...",
+    thinking: "กำลังคิดคำตอบ...",
+    stopped: "หยุดสนทนาด้วยเสียงแล้ว",
+    unsupported: "เบราว์เซอร์ไม่รองรับการถามด้วยเสียง สามารถพิมพ์คำถามได้",
+    denied: "เบราว์เซอร์ไม่อนุญาตไมโครโฟน โปรดอนุญาตไมโครโฟนหรือพิมพ์คำถาม",
+    micError: "ใช้ไมโครโฟนไม่สำเร็จ สามารถพิมพ์คำถามได้"
+  },
+  "en-US": {
+    title: "Dhamma Teaching Robot",
+    language: "Spoken language",
+    start: "Start voice conversation",
+    stop: "Stop voice conversation",
+    placeholder: "Type or speak your question",
+    submit: "Send question",
+    ready: "Ready for questions",
+    listening: "Listening...",
+    starting: "Starting voice conversation...",
+    thinking: "Thinking of an answer...",
+    stopped: "Voice conversation stopped",
+    unsupported: "Voice input is not supported by this browser. You can type your question.",
+    denied: "Microphone access was denied. Allow microphone access or type your question.",
+    micError: "Could not use the microphone. You can type your question."
+  }
+};
+let statusKey = "ready";
+let customStatus = "";
 let recognition = null;
 let voiceConversation = false;
 let recognitionActive = false;
 let recognitionStarting = false;
 let requestPending = false;
 
-function updateVoiceButton() {
-  voiceButton.textContent = voiceConversation ? "หยุดสนทนาด้วยเสียง" : "เริ่มสนทนาด้วยเสียง";
+function setStatus(key) {
+  statusKey = key;
+  customStatus = "";
+  status.textContent = translations[speechLanguage.value][key];
 }
+
+function setCustomStatus(text) {
+  statusKey = "";
+  customStatus = text;
+  status.textContent = text;
+}
+
+function updateLanguage() {
+  const text = translations[speechLanguage.value];
+  document.documentElement.lang = speechLanguage.value === "en-US" ? "en" : "th";
+  document.title = text.title;
+  pageTitle.textContent = text.title;
+  languageLabel.textContent = text.language;
+  question.placeholder = text.placeholder;
+  button.textContent = text.submit;
+  voiceButton.textContent = voiceConversation ? text.stop : text.start;
+  if (statusKey) status.textContent = text[statusKey];
+  else status.textContent = customStatus;
+}
+
+function updateVoiceButton() {
+  const text = translations[speechLanguage.value];
+  voiceButton.textContent = voiceConversation ? text.stop : text.start;
+}
+
+speechLanguage.addEventListener("change", updateLanguage);
+updateLanguage();
+
+question.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  form.requestSubmit();
+});
 
 function startRecognition() {
   if (!recognition || !voiceConversation || requestPending || recognitionActive || recognitionStarting) return;
@@ -543,14 +637,14 @@ function startRecognition() {
   } catch (error) {
     recognitionStarting = false;
     voiceConversation = false;
-    status.textContent = "เริ่มไมโครโฟนไม่สำเร็จ โปรดอนุญาตไมโครโฟนแล้วลองอีกครั้ง";
+    setStatus("micError");
     updateVoiceButton();
   }
 }
 
 if (!SpeechRecognition) {
   voiceButton.disabled = true;
-  status.textContent = "เบราว์เซอร์ไม่รองรับการถามด้วยเสียง สามารถพิมพ์คำถามได้";
+  setStatus("unsupported");
 } else {
   recognition = new SpeechRecognition();
   recognition.continuous = false;
@@ -559,21 +653,17 @@ if (!SpeechRecognition) {
   recognition.onstart = () => {
     recognitionStarting = false;
     recognitionActive = true;
-    status.textContent = "กำลังฟัง...";
+    setStatus("listening");
   };
   recognition.onresult = (event) => {
     question.value = event.results[0][0].transcript.trim();
     form.requestSubmit();
   };
   recognition.onerror = (event) => {
-    const messages = {
-      "not-allowed": "เบราว์เซอร์ไม่อนุญาตไมโครโฟน โปรดอนุญาตไมโครโฟนหรือเปิดหน้านี้ผ่าน HTTPS",
-      "service-not-allowed": "บริการแปลงเสียงไม่พร้อมใช้งาน",
-      "network": "บริการแปลงเสียงของเบราว์เซอร์เชื่อมต่อไม่ได้ ใช้ไมค์บนแป้นพิมพ์หรือพิมพ์คำถามแทน",
-      "no-speech": "ไม่พบเสียงพูด กำลังฟังต่อ...",
-      "audio-capture": "ไม่พบไมโครโฟน"
-    };
-    status.textContent = messages[event.error] || "แปลงเสียงไม่สำเร็จ ใช้ไมค์บนแป้นพิมพ์หรือพิมพ์คำถามแทน";
+    const text = translations[speechLanguage.value];
+    setCustomStatus(event.error === "not-allowed" || event.error === "service-not-allowed"
+      ? text.denied
+      : text.micError);
     if (event.error !== "no-speech" && !(event.error === "aborted" && requestPending)) {
       voiceConversation = false;
       updateVoiceButton();
@@ -590,10 +680,10 @@ if (!SpeechRecognition) {
     if (voiceConversation) {
       voiceConversation = false;
       if (recognitionActive || recognitionStarting) recognition.stop();
-      status.textContent = requestPending ? "จะหยุดฟังหลังจบคำตอบนี้" : "หยุดสนทนาด้วยเสียงแล้ว";
+      setStatus(requestPending ? "thinking" : "stopped");
     } else {
       voiceConversation = true;
-      status.textContent = "กำลังเริ่มสนทนาด้วยเสียง...";
+      setStatus("starting");
       startRecognition();
     }
     updateVoiceButton();
@@ -605,19 +695,25 @@ form.addEventListener("submit", async (event) => {
   requestPending = true;
   if (recognition && (recognitionActive || recognitionStarting)) recognition.stop();
   button.disabled = true;
-  status.textContent = "กำลังคิดคำตอบ...";
+  setStatus("thinking");
   try {
     const response = await fetch("/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: question.value })
+      body: JSON.stringify({
+        question: question.value,
+        language: speechLanguage.value === "en-US" ? "en" : "th"
+      })
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.message || "ส่งคำถามไม่สำเร็จ");
-    status.textContent = result.message;
+    setCustomStatus(result.answer || result.message);
+    const selectedLanguage = speechLanguage.value;
     form.reset();
+    speechLanguage.value = selectedLanguage;
+    updateLanguage();
   } catch (error) {
-    status.textContent = error.message;
+    setCustomStatus(error.message);
   } finally {
     button.disabled = false;
     requestPending = false;
@@ -640,8 +736,11 @@ class RemoteChatHandler(BaseHTTPRequestHandler):
         except ValueError:
             return False
 
-    def _send_json(self, status_code, message):
-        body = json.dumps({"message": message}, ensure_ascii=False).encode("utf-8")
+    def _send_json(self, status_code, message, **payload):
+        body = json.dumps(
+            {"message": message, **payload},
+            ensure_ascii=False,
+        ).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -694,11 +793,15 @@ class RemoteChatHandler(BaseHTTPRequestHandler):
         if not isinstance(question, str) or not question.strip() or len(question) > 1000:
             self._send_json(400, "Question must contain 1 to 1000 characters")
             return
+        language_code = payload.get("language", shared["language"]) if isinstance(payload, dict) else None
+        if not isinstance(language_code, str) or language_code not in LANGUAGES:
+            self._send_json(400, "Unsupported language")
+            return
         if not shared["running"]:
             self._send_json(503, "Robot is not running")
             return
         try:
-            answered = process_remote_question(question.strip())
+            answered = process_remote_question(question.strip(), language_code)
         except (
             aiohttp.ClientError,
             EdgeTTSException,
@@ -713,7 +816,8 @@ class RemoteChatHandler(BaseHTTPRequestHandler):
         if not answered:
             self._send_json(409, "Robot language changed; please send the question again")
             return
-        self._send_json(200, "หุ่นยนต์ตอบแล้ว")
+        message = "The robot has answered" if language_code == "en" else "หุ่นยนต์ตอบแล้ว"
+        self._send_json(200, message, answer=answered)
 
 
 class RemoteChatServer(ThreadingHTTPServer):

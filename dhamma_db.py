@@ -15,7 +15,7 @@ INITIAL_TEACHINGS = [
         "topic_key": "project_summary",
         "category": "overview",
         "title": "สรุปหลักธรรมสำคัญ",
-        "keywords": "หลักธรรม,สรุปธรรมะ,ธรรมะทั้งหมด,สอนธรรมะหน่อย,สอนธรรมะให้หน่อย,สอนธรรมหน่อย,สอนคำธรรมะหน่อย,สอนคำมากหน่อย",
+        "keywords": "หลักธรรม,สรุปธรรมะ,ธรรมะทั้งหมด,สอนธรรมะหน่อย,สอนธรรมะให้หน่อย,สอนธรรมหน่อย,ช่วยสอนธรรมะหน่อย",
         "sort_order": 0,
         "content": (
             "หลักธรรมสำคัญที่นำมาฝากกัน คือ สติ ความกตัญญู และความเมตตา "
@@ -316,6 +316,17 @@ def init_db(db_path: str = DEFAULT_DB_PATH) -> None:
                     item["sort_order"],
                 ),
             )
+        conn.execute(
+            """
+            UPDATE dhamma_teachings
+            SET keywords = REPLACE(
+                REPLACE(keywords, ',สอนคำธรรมะหน่อย', ''),
+                ',สอนคำมากหน่อย',
+                ''
+            )
+            WHERE lang = 'th' AND topic_key = 'project_summary'
+            """
+        )
         conn.commit()
 
 
