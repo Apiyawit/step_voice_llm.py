@@ -1,5 +1,6 @@
 import datetime
 import os
+import re
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -254,6 +255,49 @@ INITIAL_TEACHINGS = [
 ]
 
 
+def normalize_thai_transcript(transcript: str) -> str:
+    """ปรับแก้คำพ้องเสียงและคำธรรมะที่ระบบถอดเสียงมักสะกดคลาดเคลื่อน"""
+    normalized = " ".join(transcript.strip().split())
+    if not normalized:
+        return normalized
+
+    compact = normalized.replace(" ", "")
+    dhamma_intents = (
+        "สอนธรรมะหน่อย",
+        "สอนธรรมหน่อย",
+        "สอนคำธรรมะหน่อย",
+        "สอนคำมากหน่อย",
+        "สอนธรรมะให้หน่อย",
+    )
+    if compact in tuple(text.replace(" ", "") for text in dhamma_intents):
+        return "สอนธรรมะหน่อย"
+
+    normalized = normalized.replace("สอนคำมากหน่อย", "สอนธรรมะหน่อย")
+    normalized = normalized.replace("สอนคำธรรมะหน่อย", "สอนธรรมะหน่อย")
+    normalized = normalized.replace("สอนธรรมหน่อย", "สอนธรรมะหน่อย")
+    normalized = re.sub(
+        r"(?<![ก-ฮ])(?:ศีล|สิล|สิ่ล|สิ์ล|สิ้น|สิ่น|สีน|สิ็น)\s*(?:ห้า|5)",
+        "ศีล 5",
+        normalized,
+    )
+
+    dhamma_terms = (
+        ("สังขาร", ("สังขา", "สังการ", "สังการ์")),
+        ("อริยสัจ", ("อริยสัด", "อริยสัตว์", "อริยชัด")),
+        ("สมาธิ", ("สมาดิ", "สมาทิ")),
+        ("ปัญญา", ("บัญญา",)),
+        ("เมตตา", ("เมตา",)),
+        ("ขันติ", ("ขันตี",)),
+        ("ไตรสิกขา", ("ไตรศิกขา",)),
+        ("อุปถัมภ์", ("อุปถัมภ",)),
+    )
+    for correct, variants in dhamma_terms:
+        for variant in variants:
+            if variant != correct:
+                normalized = normalized.replace(variant, correct)
+    return normalized
+
+
 @contextmanager
 def _connect(
     db_path: str = DEFAULT_DB_PATH,
@@ -326,6 +370,35 @@ def init_db(db_path: str = DEFAULT_DB_PATH) -> None:
             )
             WHERE lang = 'th' AND topic_key = 'project_summary'
             """
+        )
+        conn.commit()
+
+
+def upsert_teaching(
+    lang: str,
+    topic_key: str,
+    title: str,
+    content: str,
+    category: str = "general",
+    keywords: str = "",
+    sort_order: int = 100,
+    db_path: str = DEFAULT_DB_PATH,
+) -> None:
+    """เพิ่มหรืออัปเดตบทสอนธรรมะลงฐานข้อมูล"""
+    with _db_write_lock, _connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO dhamma_teachings
+                (lang, topic_key, category, title, keywords, content, sort_order)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(lang, topic_key) DO UPDATE SET
+                category = excluded.category,
+                title = excluded.title,
+                keywords = excluded.keywords,
+                content = excluded.content,
+                sort_order = excluded.sort_order
+            """,
+            (lang, topic_key, category, title, keywords, content, sort_order),
         )
         conn.commit()
 
@@ -428,6 +501,24 @@ def log_dhamma_interaction(
             (timestamp, source, lang, model, question, answer, matched_topic),
         )
         conn.commit()
+
+
+def get_recent_interactions(
+    limit: int = 20,
+    db_path: str = DEFAULT_DB_PATH,
+) -> list[dict[str, Optional[str]]]:
+    """ดึงประวัติคำถาม-คำตอบล่าสุดจาก dhamma_interactions"""
+    with _connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT timestamp, source, lang, model, question, answer, matched_topic
+            FROM dhamma_interactions
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
 
 if __name__ == "__main__":

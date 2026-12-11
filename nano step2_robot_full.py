@@ -24,7 +24,14 @@ import ollama
 import pygame
 import speech_recognition as sr
 
-from dhamma_db import get_playlist_by_category, init_db, search_dhamma
+from dhamma_db import (
+    get_playlist_by_category,
+    get_teaching_by_key,
+    init_db,
+    log_dhamma_interaction,
+    normalize_thai_transcript,
+    search_dhamma,
+)
 
 ROBOT_MODE = os.getenv("ROBOT_MODE", "auto").strip().lower()  # "auto" | "online" | "offline"
 ASR_MODEL_NAME = os.getenv("ROBOT_ASR_MODEL", "medium")
@@ -66,7 +73,10 @@ def transcribe_offline_wav(wav_bytes: bytes, language_code: str) -> str:
             vad_filter=True,
             condition_on_previous_text=False,
         )
-        return " ".join(seg.text.strip() for seg in segments).strip()
+        transcript = " ".join(seg.text.strip() for seg in segments).strip()
+    if transcript and language_code == "th":
+        transcript = normalize_thai_transcript(transcript)
+    return transcript
 
 
 def estimate_wav_timing(wav_path: str, text: str):
@@ -244,6 +254,13 @@ class _GoogleSpeechRecognizer(Protocol):
     def recognize_google(self, audio_data: sr.AudioData, language: str = "en-US") -> str: ...
 
 
+def get_teaching_text(topic_key: str, language_code: str) -> str:
+    db_text = get_teaching_by_key(topic_key, lang=language_code)
+    if db_text:
+        return db_text
+    return LANGUAGES[language_code].get(topic_key, "")
+
+
 def microphone_source():
     device_index = os.getenv("MICROPHONE_DEVICE_INDEX")
     if device_index is None:
@@ -333,6 +350,8 @@ def listen():
                         audio,
                         language=language["recognition"],
                     )
+                    if text and language_code == "th":
+                        text = normalize_thai_transcript(text)
                 except Exception:
                     text = transcribe_offline_wav(audio.get_wav_data(), language_code)
             else:
@@ -342,33 +361,51 @@ def listen():
             return None, shared["language"], shared["language_revision"]
 
 
-def think(user_text, language_code=None):
+def think(user_text, language_code=None, source="microphone"):
     shared["status"] = "กำลังคิด..."
     lang_code = language_code or shared["language"]
+    cleaned_text = normalize_thai_transcript(user_text) if lang_code == "th" else user_text.strip()
     language = LANGUAGES[lang_code]
 
-    db_hit = search_dhamma(user_text, lang_code)
+    db_hit = search_dhamma(cleaned_text, lang_code)
     if db_hit is not None:
-        _, answer = db_hit
+        topic_key, answer = db_hit
+        log_dhamma_interaction(
+            source=source,
+            lang=lang_code,
+            model=f"db:{topic_key}",
+            question=cleaned_text,
+            answer=answer,
+            matched_topic=topic_key,
+        )
         return answer
 
     res = ollama.chat(
         model=MODEL_NAME,
         messages=[
             {"role": "system", "content": language["system_prompt"]},
-            {"role": "user", "content": user_text},
+            {"role": "user", "content": cleaned_text},
         ],
         think=False,
         options={"num_predict": 128},
     )
-    return res["message"]["content"].replace("*", "").replace("#", "").strip()
+    answer = res["message"]["content"].replace("*", "").replace("#", "").strip()
+    log_dhamma_interaction(
+        source=source,
+        lang=lang_code,
+        model=MODEL_NAME,
+        question=cleaned_text,
+        answer=answer,
+        matched_topic=None,
+    )
+    return answer
 
 
 def process_remote_question(question):
     with remote_question_lock:
         language_code = shared["language"]
         revision = shared["language_revision"]
-        answer = think(question, language_code)
+        answer = think(question, language_code, source="web_remote")
         if revision != shared["language_revision"]:
             return False
         speak(answer, language_code, revision)
@@ -406,7 +443,8 @@ def bot_loop():
     active_language = shared["language"]
     active_revision = shared["language_revision"]
     if active_revision == 0:
-        speak(LANGUAGES[active_language]["greeting"], active_language, active_revision)
+        greeting = get_teaching_text("greeting", active_language) or LANGUAGES[active_language]["greeting"]
+        speak(greeting, active_language, active_revision)
         if shared["language_revision"] == active_revision:
             speak_project_material(active_language, active_revision)
     else:
@@ -458,7 +496,7 @@ def bot_loop():
             speak(language["shutdown"], active_language)
             shared["running"] = False
             break
-        ans = think(q, active_language)
+        ans = think(q, active_language, source="microphone")
         if shared["language_revision"] != active_revision:
             continue
         speak(ans, active_language, active_revision)

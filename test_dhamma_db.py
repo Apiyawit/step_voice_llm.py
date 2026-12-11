@@ -3,7 +3,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from dhamma_db import init_db, search_dhamma
+from dhamma_db import (
+    get_playlist_by_category,
+    get_recent_interactions,
+    get_teaching_by_key,
+    init_db,
+    log_dhamma_interaction,
+    normalize_thai_transcript,
+    search_dhamma,
+    upsert_teaching,
+)
 
 
 class SearchDhammaTests(unittest.TestCase):
@@ -50,6 +59,56 @@ class SearchDhammaTests(unittest.TestCase):
         self.assertEqual(result[0], "project_summary")
         self.assertIsNone(search_dhamma("สอนคำมากหน่อย", db_path=self.db_path))
         self.assertIsNone(search_dhamma("สอนคำธรรมะหน่อย", db_path=self.db_path))
+
+    def test_teaching_lookup_playlist_and_interaction_logging(self):
+        summary = get_teaching_by_key("project_summary", lang="th", db_path=self.db_path)
+        self.assertIsNotNone(summary)
+        self.assertIn("สติ", summary or "")
+
+        playlist = get_playlist_by_category(
+            lang="th",
+            categories=("overview", "teaching_guide"),
+            limit=2,
+            db_path=self.db_path,
+        )
+        self.assertEqual(len(playlist), 2)
+
+        upsert_teaching(
+            lang="th",
+            topic_key="four_noble_truths",
+            title="อริยสัจ 4",
+            content="อริยสัจ 4 คือ ทุกข์ สมุทัย นิโรธ มรรคครับ",
+            category="doctrine",
+            keywords="อริยสัจ 4,อริยสัจสี่,ทุกข์ สมุทัย นิโรธ มรรค",
+            sort_order=14,
+            db_path=self.db_path,
+        )
+        hit = search_dhamma("ขอฟังเรื่องอริยสัจสี่หน่อย", lang="th", db_path=self.db_path)
+        if hit is None:
+            self.fail("Teaching for the Four Noble Truths was not found")
+        self.assertEqual(hit[0], "four_noble_truths")
+
+        log_dhamma_interaction(
+            source="web_remote",
+            lang="th",
+            model="db:four_noble_truths",
+            question="ขอฟังเรื่องอริยสัจสี่หน่อย",
+            answer=hit[1],
+            matched_topic="four_noble_truths",
+            db_path=self.db_path,
+        )
+        logs = get_recent_interactions(limit=5, db_path=self.db_path)
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0]["matched_topic"], "four_noble_truths")
+
+    def test_english_search_and_thai_transcript_normalization(self):
+        en_hit = search_dhamma("tell me about the noble eightfold path", lang="en", db_path=self.db_path)
+        if en_hit is None:
+            self.fail("English teaching for the Noble Eightfold Path was not found")
+        self.assertEqual(en_hit[0], "eightfold_path")
+
+        self.assertEqual(normalize_thai_transcript("สิล ห้า คืออะไร"), "ศีล 5 คืออะไร")
+        self.assertEqual(normalize_thai_transcript("สอนคำธรรมะหน่อย"), "สอนธรรมะหน่อย")
 
 
 if __name__ == "__main__":
