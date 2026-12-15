@@ -987,6 +987,12 @@ if (!supportsAudioRecording) {
   });
 }
 
+question.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  form.requestSubmit(button);
+});
+
 async function processQuestion(text, audio = null, audioLanguage = "th") {
   if (requestPending) return;
   requestPending = true;
@@ -1047,6 +1053,12 @@ form.addEventListener("submit", (event) => {
 
 
 class RemoteChatHandler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        print(
+            f"{self.address_string()} - - "
+            f"[{self.log_date_time_string()}] {format % args}"
+        )
+
     def _is_lan_client(self):
         try:
             client_ip = ipaddress.ip_address(self.client_address[0])
@@ -1211,17 +1223,38 @@ def init_audio_runtime():
         pygame.mixer.init()
 
 
-def start_remote_chat_server():
-    configure_console_output()
-    init_audio_runtime()
+def create_remote_chat_server():
     port_value = os.getenv("ROBOT_CHAT_PORT", "8765")
     port = int(port_value)
     if not 1 <= port <= 65535:
         raise ValueError("ROBOT_CHAT_PORT must be between 1 and 65535")
-    server = RemoteChatServer(("0.0.0.0", port), RemoteChatHandler)
+    return RemoteChatServer(("0.0.0.0", port), RemoteChatHandler)
+
+
+def start_remote_chat_server():
+    configure_console_output()
+    init_audio_runtime()
+    server = create_remote_chat_server()
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
     print(f"Remote Q&A listening on port {port} -> http://<robot-ip>:{port}")
     return server
+
+
+def run_web_only():
+    configure_console_output()
+    init_audio_runtime()
+    server = create_remote_chat_server()
+    port = server.server_address[1]
+    print(f"Remote Q&A listening on port {port} -> http://<robot-ip>:{port}")
+    try:
+        server.serve_forever()
+    finally:
+        shared["running"] = False
+        server.server_close()
+        if pygame.mixer.get_init():
+            pygame.mixer.music.stop()
+        pygame.quit()
 
 
 def get_thai_font(size: int):
@@ -1412,7 +1445,11 @@ if __name__ == "__main__":
     configure_console_output()
     if sys.argv[1:] == ["--download-speech-model"]:
         download_speech_model()
+    elif sys.argv[1:] == ["--web-only"]:
+        run_web_only()
     elif sys.argv[1:]:
-        raise SystemExit("Usage: python talking_robot_lab.py [--download-speech-model]")
+        raise SystemExit(
+            "Usage: python talking_robot_lab.py [--download-speech-model | --web-only]"
+        )
     else:
         ui_loop()
