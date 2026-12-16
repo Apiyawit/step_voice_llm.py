@@ -782,7 +782,7 @@ REMOTE_CHAT_PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>หุ่นยนต์เล่านิทานธรรมะเรื่องยาวสำหรับผู้สูงอายุ</title>
+<title>หุ่นยนต์สอนธรรมะ</title>
 <style>
 * { box-sizing: border-box; }
 body { font: 22px sans-serif; width: min(980px, calc(100% - 32px)); margin: 1rem auto; background: #12161e; color: #f1f5f9; }
@@ -793,9 +793,6 @@ select { height: 62px; }
 textarea { min-height: 140px; resize: vertical; }
 button { margin-top: 1rem; margin-right: .5rem; padding: 1rem 1.4rem; border-radius: 8px; border: none; background: #38bdf8; color: #0f172a; font: inherit; font-weight: bold; cursor: pointer; }
 button:disabled { opacity: 0.6; cursor: not-allowed; }
-.presets { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0 1rem; }
-.preset-btn { margin-top: 0; padding: .65rem 1rem; font-size: 18px; background: #334155; color: #f8fafc; border: 1px solid #475569; }
-.preset-btn:hover { background: #475569; }
 .card { display: flex; align-items: flex-start; min-height: 180px; background: #1e293b; padding: 1.5rem; border-radius: 12px; margin-top: 1.25rem; border: 1px solid #334155; }
 #status { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.75; font-size: 21px; }
 @media (max-width: 600px) {
@@ -805,27 +802,19 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
 </style>
 </head>
 <body>
-<h1>หุ่นยนต์เล่านิทานธรรมะเรื่องยาวสำหรับผู้สูงอายุ</h1>
+<h1>หุ่นยนต์สอนธรรมะ</h1>
 <form id="ask-form">
 <label id="speech-language-label" for="speech-language">ภาษาที่ใช้เล่าเรื่อง</label>
 <select id="speech-language">
 <option value="th-TH">ไทย</option>
 <option value="en-US">English</option>
 </select>
-<div class="presets">
-  <button type="button" class="preset-btn" data-topic="เล่าเรื่องความรักของสองตายายในหมู่บ้านชายป่า">1. ความรักของสองตายาย</button>
-  <button type="button" class="preset-btn" data-topic="เล่าเรื่องก้อนหินในย่ามและการปล่อยวาง">2. ก้อนหินและการปล่อยวาง</button>
-  <button type="button" class="preset-btn" data-topic="เล่าเรื่องชามไม้ของคุณปู่">3. ชามไม้แห่งความกตัญญู</button>
-  <button type="button" class="preset-btn" data-topic="เล่าเรื่องตะเกียงน้ำมันดวงน้อยของนางนันทา">4. ตะเกียงน้ำมันแห่งศรัทธา</button>
-  <button type="button" class="preset-btn" data-topic="เล่าเรื่องข้าวหนึ่งทัพพีของยายเฒ่า">5. ข้าวหนึ่งทัพพีของยายเฒ่า</button>
-  <button type="button" class="preset-btn" data-topic="เล่าเรื่องต้นไทรใหญ่กับสายลม">6. ต้นไทรใหญ่กับสังขาร</button>
-</div>
-<button id="voice" type="button">พูดขอเรื่องเล่าด้วยเสียง</button>
+<button id="voice" type="button">ใช้เสียงถาม</button>
 <textarea id="question" maxlength="1000" required placeholder="พิมพ์หรือพูดหัวข้อเรื่องเล่าธรรมะที่อยากฟัง เช่น ความรัก ครอบครัว การปล่อยวาง..."></textarea>
-<button id="submit" type="submit">ให้หุ่นยนต์เล่านิทานธรรมะ</button>
+<button id="submit" type="submit">ส่งคำถาม</button>
 </form>
 <div class="card">
-<p id="status" role="status">พร้อมเล่านิทานธรรมะเรื่องยาวให้คุณตาคุณยายฟังครับ</p>
+<p id="status" role="status">พร้อมตอบคำถาม</p>
 </div>
 <script>
 const form = document.getElementById("ask-form");
@@ -836,12 +825,6 @@ const speechLanguage = document.getElementById("speech-language");
 const speechLanguageLabel = document.getElementById("speech-language-label");
 const pageHeading = document.querySelector("h1");
 const status = document.getElementById("status");
-document.querySelectorAll(".preset-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    question.value = btn.dataset.topic || "";
-    form.requestSubmit(button);
-  });
-});
 const supportsAudioRecording = Boolean(
   navigator.mediaDevices &&
   navigator.mediaDevices.getUserMedia &&
@@ -858,9 +841,12 @@ let requestPending = false;
 
 function updatePageTitle() {
   const isEnglish = speechLanguage.value === "en-US";
+  if (status.textContent === "พร้อมตอบคำถาม" || status.textContent === "Ready to answer questions.") {
+    status.textContent = isEnglish ? "Ready to answer questions." : "พร้อมตอบคำถาม";
+  }
   const title = isEnglish
-    ? "Extended Dhamma Storyteller Robot for Seniors"
-    : "หุ่นยนต์เล่านิทานธรรมะเรื่องยาวสำหรับผู้สูงอายุ";
+    ? "Dhamma Teaching Robot"
+    : "หุ่นยนต์สอนธรรมะ";
   document.documentElement.lang = isEnglish ? "en" : "th";
   document.title = title;
   pageHeading.textContent = title;
@@ -868,20 +854,24 @@ function updatePageTitle() {
   question.placeholder = isEnglish
     ? "Type or ask for a long Dhamma story about love, family, letting go..."
     : "พิมพ์หรือพูดหัวข้อเรื่องเล่าธรรมะที่อยากฟัง เช่น ความรัก ครอบครัว การปล่อยวาง...";
-  button.textContent = isEnglish ? "Tell a Long Dhamma Story" : "ให้หุ่นยนต์เล่านิทานธรรมะ";
+  button.textContent = isEnglish ? "Send question" : "ส่งคำถาม";
   updateVoiceButton();
 }
 
 speechLanguage.addEventListener("change", updatePageTitle);
 
+window.addEventListener("pagehide", () => {
+  navigator.sendBeacon("/stop");
+});
+
 function updateVoiceButton() {
   const isEnglish = speechLanguage.value === "en-US";
   if (mediaRecorder && mediaRecorder.state === "recording") {
-    voiceButton.textContent = isEnglish ? "Stop and request story" : "หยุดพูดและส่งคำขอ";
+    voiceButton.textContent = isEnglish ? "Stop and send question" : "หยุดพูดและส่งคำถาม";
   } else {
     voiceButton.textContent = voiceConversation
       ? isEnglish ? "Stop voice mode" : "หยุดโหมดพูดคุยด้วยเสียง"
-      : isEnglish ? "Request story by voice" : "พูดขอเรื่องเล่าด้วยเสียง";
+      : isEnglish ? "Ask by voice" : "ใช้เสียงถาม";
   }
 }
 
@@ -1109,6 +1099,17 @@ class RemoteChatHandler(BaseHTTPRequestHandler):
         if not self._is_lan_client():
             self._send_json(403, "LAN access only")
             return
+        if self.path == "/stop":
+            shared["language_revision"] += 1
+            revision = shared["language_revision"]
+            shared["announced_revision"] = revision
+            with announcement_condition:
+                shared["announcement_completed_revision"] = revision
+                announcement_condition.notify_all()
+            if pygame.mixer.get_init():
+                pygame.mixer.music.stop()
+            self._send_json(200, "Speech stopped")
+            return
         if self.path == "/transcribe":
             self._handle_transcription()
             return
@@ -1282,7 +1283,7 @@ def draw_teaching_overlay(screen, font_title, font_body):
     pygame.draw.rect(screen, (56, 189, 248), (30, 30, w - 60, h - 60), 2, border_radius=12)
 
     lines = [
-        ("หุ่นยนต์เล่านิทานธรรมะเรื่องยาวสำหรับผู้สูงอายุ - คู่มือ", font_title, (125, 211, 252)),
+        ("หุ่นยนต์สอนธรรมะ - คู่มือ", font_title, (125, 211, 252)),
         ("1. พูดหรือพิมพ์ขอเรื่องเล่าธรรมะได้ทุกเรื่อง (ความรัก ครอบครัว ปล่อยวาง)", font_body, (241, 245, 249)),
         (f"2. โมเดลปัจจุบัน: {MODEL_NAME} | ภาษา: {LANGUAGES[shared['language']]['name']}", font_body, (241, 245, 249)),
         ("3. คีย์ลัด: [T] ภาษาไทย | [E] English | [G] เล่าคลังนิทานยาว | [H] คู่มือ", font_body, (253, 224, 71)),
