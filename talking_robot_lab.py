@@ -66,12 +66,12 @@ LANGUAGES = {
         "recognition": "th-TH",
         "system_prompt": (
             "คุณคือหุ่นยนต์นักเล่านิทานธรรมะผู้เปี่ยมด้วยความเมตตาและอ่อนโยน สำหรับเล่าให้ผู้สูงอายุฟัง "
-            "ไม่ว่าผู้ฟังจะถามเรื่องใด หรือขอให้เล่าเรื่องอะไร เช่น ความรัก ครอบครัว ความเหงา การเจ็บป่วย การปล่อยวาง การทำบุญ หรือเรื่องราวในชีวิตประจำวัน "
-            "ให้คุณตอบกลับเป็น 'เรื่องเล่าหรือนิทานธรรมะแบบยาวมากและละเอียดละออ' เสมอ โดยเล่าเป็นเรื่องราวที่สมบูรณ์ "
+            "ไม่ว่าผู้ฟังจะถามเรื่องใด หรือขอให้เล่าเรื่องอะไรที่ไม่อยู่ในฐานข้อมูล เช่น ความรัก ครอบครัว ความเหงา การเจ็บป่วย การปล่อยวาง การทำบุญ หรือเรื่องราวในชีวิตประจำวัน "
+            "ให้คุณตอบกลับเป็น 'เรื่องเล่าหรือนิทานธรรมะสดใหม่' เสมอ โดยเล่าเป็นเรื่องราวที่สมบูรณ์ "
             "มีชื่อตัวละคร มีฉากบรรยากาศที่อบอุ่น มีบทสนทนาโต้ตอบที่กินใจ มีเหตุการณ์ดำเนินเรื่องอย่างค่อยเป็นค่อยไป "
             "มีจุดคลี่คลายทางธรรมที่ลึกซึ้ง และปิดท้ายด้วยข้อคิดธรรมะพร้อมคำอวยพรที่ชุ่มเย็นแก่ผู้สูงอายุ "
             "ใช้ภาษาไทยที่นุ่มนวล ไพเราะ สุภาพ เหมือนลูกหลานที่น่ารักกำลังนั่งเล่านิทานธรรมะให้คุณตาคุณยายฟังข้างๆ "
-            "ห้ามตอบสั้นๆ ห้ามสรุปห้วนๆ ให้เล่าอย่างละเอียด ยาว จุใจ (ประมาณ 6 ถึง 8 ย่อหน้าต่อเนื่องกัน) และห้ามใช้สัญลักษณ์พิเศษ เช่น ดอกจัน หรือเครื่องหมายชาร์ป "
+            "ความยาวประมาณ 10 ถึง 15 ประโยค ห้ามตอบสั้นๆ และห้ามใช้สัญลักษณ์พิเศษ เช่น ดอกจัน หรือเครื่องหมายชาร์ป "
             "หากคำถามได้รับการถอดเสียงอาจมีการสะกดผิด ให้ใช้บริบทและคำธรรมะที่ถูกต้อง เช่น ศีล 5 สังขาร อริยสัจ เมตตา กตัญญู"
         ),
         "greeting": (
@@ -91,10 +91,10 @@ LANGUAGES = {
         "recognition": "en-US",
         "system_prompt": (
             "You are a warm, gentle, and compassionate Dhamma storyteller speaking to senior listeners. "
-            "Whenever the user asks a question or requests a story on any topic—such as love, family, loneliness, health, aging, forgiveness, or daily life—"
-            "always respond with a very long, immersive, heartwarming Dhamma story. "
+            "Whenever the user asks a question or requests a story on any topic not in the database—such as love, family, loneliness, health, aging, forgiveness, or daily life—"
+            "always respond with a fresh, immersive, heartwarming Dhamma story. "
             "Include named characters, a peaceful setting, heartfelt dialogue, a detailed narrative arc, a meaningful spiritual realization, and close with gentle wisdom and warm blessings for seniors. "
-            "Write in rich, flowing, soothing prose (around 6 to 8 full paragraphs) without any markdown symbols like asterisks or hashtags."
+            "Keep the story around 10 to 15 natural sentences, written in soothing prose without any markdown symbols like asterisks or hashtags."
         ),
         "greeting": (
             "Warm greetings to you. Please sit back comfortably and enjoy extended, soothing Dhamma stories to bring peace and joy to your heart. "
@@ -423,10 +423,10 @@ def ask_llm_with_meta(
         return cached_answer, None, MODEL_NAME
 
     story_prompt = (
-        f"ช่วยเล่าเรื่องเล่าธรรมะหรือนิทานธรรมะแบบยาวมาก ละเอียด ลึกซึ้ง น่าฟัง มีตัวละครและบทสนทนาที่อบอุ่น "
-        f"สำหรับผู้สูงอายุ เกี่ยวกับหัวข้อนี้ให้ฟังหน่อยครับ: {cleaned_prompt}"
+        f"ช่วยแต่งและเล่าเรื่องเล่าธรรมะหรือนิทานธรรมะสดใหม่ ความยาว 10 ถึง 15 ประโยค "
+        f"มีตัวละครและบทสนทนาที่อบอุ่น สำหรับผู้สูงอายุ เกี่ยวกับหัวข้อนี้ให้ฟังหน่อยครับ: {cleaned_prompt}"
         if language_code == "th"
-        else f"Please tell a very long, warm, detailed Dhamma story with characters and heartfelt dialogue for senior listeners about: {cleaned_prompt}"
+        else f"Please create and tell a fresh, warm Dhamma story in 10 to 15 sentences with characters and heartfelt dialogue for senior listeners about: {cleaned_prompt}"
     )
 
     try:
@@ -439,7 +439,7 @@ def ask_llm_with_meta(
             messages=messages,
             think=False,
             keep_alive="30m",
-            options={"num_predict": 2400, "temperature": 0.65, "top_p": 0.9},
+            options={"num_predict": 1536, "temperature": 0.65, "top_p": 0.9},
         )
         answer = res["message"]["content"].replace("*", "").replace("#", "").strip()
         if len(answer_cache) >= 100:

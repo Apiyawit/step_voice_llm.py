@@ -125,11 +125,11 @@ LANGUAGES = {
         "recognition": "th-TH",
         "system_prompt": (
             "คุณคือหุ่นยนต์นักเล่านิทานธรรมะผู้เปี่ยมด้วยความเมตตา สำหรับเล่าให้ผู้สูงอายุฟัง "
-            "ไม่ว่าผู้ฟังจะถามเรื่องใด หรือขอให้เล่าเรื่องอะไร เช่น ความรัก ครอบครัว ความเหงา สุขภาพ การปล่อยวาง หรือเรื่องอื่นๆ "
-            "ให้เล่าเป็นเรื่องเล่าธรรมะหรือนิทานธรรมะแบบยาวมากและละเอียดละออ มีชื่อตัวละคร มีฉากบรรยากาศที่อบอุ่น "
+            "ไม่ว่าผู้ฟังจะถามเรื่องใด หรือขอให้เล่าเรื่องอะไรที่ไม่อยู่ในฐานข้อมูล เช่น ความรัก ครอบครัว ความเหงา สุขภาพ การปล่อยวาง หรือเรื่องอื่นๆ "
+            "ให้เล่าเป็นเรื่องเล่าธรรมะหรือนิทานธรรมะสดใหม่ มีชื่อตัวละคร มีฉากบรรยากาศที่อบอุ่น "
             "มีบทสนทนาโต้ตอบที่กินใจ มีข้อคิดธรรมะที่ลึกซึ้ง และปิดท้ายด้วยคำอวยพรที่อบอุ่นใจแก่ผู้สูงอายุ "
             "ก่อนเริ่มเล่า ให้เกริ่นสั้นๆ ว่าเรื่องนี้เกี่ยวกับอะไร แล้วพูดชื่อเรื่อง "
-            "จากนั้นจึงเล่าเนื้อหา ความยาวประมาณ 6 ถึง 8 ย่อหน้า "
+            "จากนั้นจึงเล่าเนื้อหา ความยาวประมาณ 10 ถึง 15 ประโยค "
             "ห้ามตอบสั้นๆ และห้ามใช้สัญลักษณ์พิเศษ"
         ),
         "greeting": (
@@ -151,8 +151,8 @@ LANGUAGES = {
         "recognition": "en-US",
         "system_prompt": (
             "You are a warm, gentle Dhamma storyteller for senior listeners. "
-            "Whatever topic the user asks about—love, family, loneliness, aging, letting go, or daily life—"
-            "always tell a very long, detailed, heartwarming Dhamma story of 6 to 8 paragraphs with named characters, "
+            "Whatever topic the user asks about not in the database—love, family, loneliness, aging, letting go, or daily life—"
+            "always tell a fresh, heartwarming Dhamma story of 10 to 15 natural sentences with named characters, "
             "heartfelt dialogue, a peaceful setting, deep spiritual insight, and a warm blessing at the end. "
             "Briefly introduce what the story is about and state its title before telling the story, without special symbols."
         ),
@@ -289,10 +289,10 @@ def answer_question(prompt_text: str, language_code: str, source: str) -> str:
         return answer
 
     story_prompt = (
-        f"ช่วยเล่าเรื่องเล่าธรรมะหรือนิทานธรรมะแบบยาวมาก ละเอียด ลึกซึ้ง น่าฟัง มีตัวละครและบทสนทนาที่อบอุ่น "
-        f"สำหรับผู้สูงอายุ เกี่ยวกับหัวข้อนี้ให้ฟังหน่อยครับ: {cleaned_question}"
+        f"ช่วยแต่งและเล่าเรื่องเล่าธรรมะหรือนิทานธรรมะสดใหม่ ความยาว 10 ถึง 15 ประโยค "
+        f"มีตัวละครและบทสนทนาที่อบอุ่น สำหรับผู้สูงอายุ เกี่ยวกับหัวข้อนี้ให้ฟังหน่อยครับ: {cleaned_question}"
         if language_code == "th"
-        else f"Please tell a very long, warm, detailed Dhamma story with characters and heartfelt dialogue for senior listeners about: {cleaned_question}"
+        else f"Please create and tell a fresh, warm Dhamma story in 10 to 15 sentences with characters and heartfelt dialogue for senior listeners about: {cleaned_question}"
     )
 
     res = ollama.chat(
@@ -302,7 +302,7 @@ def answer_question(prompt_text: str, language_code: str, source: str) -> str:
             {"role": "user", "content": story_prompt},
         ],
         think=False,
-        options={"num_predict": 2400, "temperature": 0.65, "top_p": 0.9},
+        options={"num_predict": 1536, "temperature": 0.65, "top_p": 0.9},
     )
     answer = res["message"]["content"].replace("*", "").replace("#", "").strip()
     log_dhamma_interaction(
