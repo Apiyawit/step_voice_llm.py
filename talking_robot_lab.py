@@ -66,7 +66,7 @@ LANGUAGES = {
         "recognition": "th-TH",
         "system_prompt": (
             "คุณคือหุ่นยนต์นักเล่านิทานธรรมะผู้เปี่ยมด้วยความเมตตาและอ่อนโยน สำหรับเล่าให้ผู้สูงอายุฟัง "
-            "ไม่ว่าผู้ฟังจะถามเรื่องใด หรือขอให้เล่าเรื่องอะไรที่ไม่อยู่ในฐานข้อมูล เช่น ความรัก ครอบครัว ความเหงา การเจ็บป่วย การปล่อยวาง การทำบุญ หรือเรื่องราวในชีวิตประจำวัน "
+            "ไม่ว่าผู้ฟังจะถามเรื่องใด หรือขอให้เล่าเรื่องอะไร เช่น ความรัก ครอบครัว ความเหงา การเจ็บป่วย การปล่อยวาง การทำบุญ หรือเรื่องราวในชีวิตประจำวัน "
             "ให้คุณตอบกลับเป็น 'เรื่องเล่าหรือนิทานธรรมะสดใหม่' เสมอ โดยเล่าเป็นเรื่องราวที่สมบูรณ์ "
             "มีชื่อตัวละคร มีฉากบรรยากาศที่อบอุ่น มีบทสนทนาโต้ตอบที่กินใจ มีเหตุการณ์ดำเนินเรื่องอย่างค่อยเป็นค่อยไป "
             "มีจุดคลี่คลายทางธรรมที่ลึกซึ้ง และปิดท้ายด้วยข้อคิดธรรมะพร้อมคำอวยพรที่ชุ่มเย็นแก่ผู้สูงอายุ "
@@ -76,7 +76,7 @@ LANGUAGES = {
         ),
         "greeting": (
             "เจริญพรครับคุณตาคุณยาย และกัลยาณมิตรทุกท่าน วันนี้ขอเชิญนั่งพักกายในอิริยาบถที่สบายที่สุด "
-            "แล้วมาร่วมรับฟังเรื่องเล่าธรรมะขนาดยาวที่จะช่วยกล่อมเกลาจิตใจให้สงบเย็นและเบิกบานกันนะครับ "
+            "แล้วมาร่วมรับฟังเรื่องเล่าธรรมะที่จะช่วยกล่อมเกลาจิตใจให้สงบเย็นและเบิกบานกันนะครับ "
             "หากอยากฟังเรื่องเล่าธรรมะเกี่ยวกับเรื่องใด เช่น ความรักในครอบครัว การปล่อยวาง ความกตัญญู หรือเรื่องใดๆ บอกได้เลยนะครับ"
         ),
         "exit_phrases": ("หยุด", "เลิก", "ปิดระบบ"),
@@ -91,7 +91,7 @@ LANGUAGES = {
         "recognition": "en-US",
         "system_prompt": (
             "You are a warm, gentle, and compassionate Dhamma storyteller speaking to senior listeners. "
-            "Whenever the user asks a question or requests a story on any topic not in the database—such as love, family, loneliness, health, aging, forgiveness, or daily life—"
+            "Whenever the user asks a question or requests a story on any topic—such as love, family, loneliness, health, aging, forgiveness, or daily life—"
             "always respond with a fresh, immersive, heartwarming Dhamma story. "
             "Include named characters, a peaceful setting, heartfelt dialogue, a detailed narrative arc, a meaningful spiritual realization, and close with gentle wisdom and warm blessings for seniors. "
             "Keep the story around 10 to 15 natural sentences, written in soothing prose without any markdown symbols like asterisks or hashtags."
@@ -382,45 +382,9 @@ def ask_llm_with_meta(
         normalize_thai_transcript(prompt_text) if language_code == "th" else prompt_text.strip()
     )
     language = LANGUAGES[language_code]
-    normalized = cleaned_prompt.casefold()
-
-    db_hit = search_dhamma(cleaned_prompt, language_code)
-    if db_hit is not None:
-        topic_key, content = db_hit
-        title = get_teaching_title_by_key(topic_key, lang=language_code)
-        if title:
-            content = format_teaching_for_speech(title, content, language_code)
-        return content, topic_key, f"db:{topic_key}"
-
-    if any(word in normalized for word in ("สิ่งที่ต้องได้", "โปรเจค", "คู่มือ", "deliverable", "project")):
-        topic_key = "project_summary"
-        content = get_teaching_text(topic_key, language_code)
-        title = get_teaching_title_by_key(topic_key, lang=language_code)
-        if title:
-            content = format_teaching_for_speech(title, content, language_code)
-        return content, topic_key, f"db:{topic_key}"
-    if any(word in normalized for word in ("สอนชุดที่ 1", "เรื่องที่ 1", "guide 1", "story 1")):
-        topic_key = "teaching_guide_1"
-        content = get_teaching_text(topic_key, language_code)
-        title = get_teaching_title_by_key(topic_key, lang=language_code)
-        if title:
-            content = format_teaching_for_speech(title, content, language_code)
-        return content, topic_key, f"db:{topic_key}"
-    if any(word in normalized for word in ("สอนชุดที่ 2", "เรื่องที่ 2", "guide 2", "story 2")):
-        topic_key = "teaching_guide_2"
-        content = get_teaching_text(topic_key, language_code)
-        title = get_teaching_title_by_key(topic_key, lang=language_code)
-        if title:
-            content = format_teaching_for_speech(title, content, language_code)
-        return content, topic_key, f"db:{topic_key}"
 
     if expected_revision != shared["language_revision"]:
         return "", None, MODEL_NAME
-
-    cache_key = f"{language_code}:{normalized}"
-    cached_answer = answer_cache.get(cache_key)
-    if cached_answer:
-        return cached_answer, None, MODEL_NAME
 
     story_prompt = (
         f"ช่วยแต่งและเล่าเรื่องเล่าธรรมะหรือนิทานธรรมะสดใหม่ ความยาว 10 ถึง 15 ประโยค "
@@ -439,12 +403,9 @@ def ask_llm_with_meta(
             messages=messages,
             think=False,
             keep_alive="30m",
-            options={"num_predict": 1536, "temperature": 0.65, "top_p": 0.9},
+            options={"num_predict": 1536, "temperature": 0.8, "top_p": 0.9},
         )
         answer = res["message"]["content"].replace("*", "").replace("#", "").strip()
-        if len(answer_cache) >= 100:
-            answer_cache.clear()
-        answer_cache[cache_key] = answer
         print(f"หุ่นยนต์: {answer}")
         return answer, None, MODEL_NAME
     except Exception as exc:

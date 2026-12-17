@@ -102,7 +102,7 @@ LANGUAGES = {
         "recognition": "th-TH",
         "system_prompt": (
             "คุณคือหุ่นยนต์นักเล่านิทานธรรมะผู้เปี่ยมด้วยความเมตตา สำหรับเล่าให้ผู้สูงอายุฟัง "
-            "ไม่ว่าผู้ฟังจะถามเรื่องใด หรือขอให้เล่าเรื่องอะไรที่ไม่อยู่ในฐานข้อมูล เช่น ความรัก ครอบครัว ความเหงา สุขภาพ การปล่อยวาง หรือเรื่องอื่นๆ "
+            "ไม่ว่าผู้ฟังจะถามเรื่องใด หรือขอให้เล่าเรื่องอะไร เช่น ความรัก ครอบครัว ความเหงา สุขภาพ การปล่อยวาง หรือเรื่องอื่นๆ "
             "ให้เล่าเป็นเรื่องเล่าธรรมะหรือนิทานธรรมะสดใหม่ มีชื่อตัวละคร มีฉากบรรยากาศที่อบอุ่น "
             "มีบทสนทนาโต้ตอบที่กินใจ มีข้อคิดธรรมะที่ลึกซึ้ง และปิดท้ายด้วยคำอวยพรที่อบอุ่นใจแก่ผู้สูงอายุ "
             "ก่อนเริ่มเล่า ให้เกริ่นสั้นๆ ว่าเรื่องนี้เกี่ยวกับอะไร แล้วพูดชื่อเรื่อง "
@@ -128,7 +128,7 @@ LANGUAGES = {
         "recognition": "en-US",
         "system_prompt": (
             "You are a warm, gentle Dhamma storyteller for senior listeners. "
-            "Whatever topic the user asks about not in the database—love, family, loneliness, aging, letting go, or daily life—"
+            "Whatever topic the user asks about—love, family, loneliness, aging, letting go, or daily life—"
             "always tell a fresh, heartwarming Dhamma story of 10 to 15 natural sentences with named characters, "
             "heartfelt dialogue, a peaceful setting, deep spiritual insight, and a warm blessing at the end. "
             "Briefly introduce what the story is about and state its title before telling the story, without special symbols."
@@ -339,25 +339,6 @@ def think(user_text, language_code=None, source="microphone"):
     cleaned_text = normalize_thai_transcript(user_text) if lang_code == "th" else user_text.strip()
     language = LANGUAGES[lang_code]
 
-    db_hit = search_dhamma(cleaned_text, lang_code)
-    if db_hit is not None:
-        topic_key, answer = db_hit
-        title = get_teaching_title_by_key(topic_key, lang=lang_code)
-        if title:
-            answer = format_teaching_for_speech(title, answer, lang_code)
-        else:
-            print(f"[Dhamma DB] Missing title for teaching: {topic_key}")
-        log_dhamma_interaction(
-            source=source,
-            lang=lang_code,
-            model=f"db:{topic_key}",
-            question=cleaned_text,
-            answer=answer,
-            matched_topic=topic_key,
-        )
-        shared["last_answer"] = answer
-        return answer
-
     story_prompt = (
         f"ช่วยแต่งและเล่าเรื่องเล่าธรรมะหรือนิทานธรรมะสดใหม่ ความยาว 10 ถึง 15 ประโยค "
         f"มีตัวละครและบทสนทนาที่อบอุ่น สำหรับผู้สูงอายุ เกี่ยวกับหัวข้อนี้ให้ฟังหน่อยครับ: {cleaned_text}"
@@ -372,7 +353,7 @@ def think(user_text, language_code=None, source="microphone"):
             {"role": "user", "content": story_prompt},
         ],
         think=False,
-        options={"num_predict": 1536, "temperature": 0.65, "top_p": 0.9},
+        options={"num_predict": 1536, "temperature": 0.8, "top_p": 0.9},
     )
     answer = res["message"]["content"].replace("*", "").replace("#", "").strip()
     log_dhamma_interaction(
@@ -578,7 +559,9 @@ def bot_loop():
             break
         if awaiting_initial_topic:
             awaiting_initial_topic = False
-            tell_random_teaching_for_topic(q, active_language, active_revision)
+            ans = think(q, active_language, source="microphone")
+            if shared["language_revision"] == active_revision:
+                speak(ans, active_language, active_revision)
             continue
         ans = think(q, active_language, source="microphone")
         if shared["language_revision"] != active_revision:
