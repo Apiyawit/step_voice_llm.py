@@ -472,6 +472,15 @@ def normalize_thai_transcript(transcript: str) -> str:
     if not normalized:
         return normalized
 
+    for mistaken, corrected in (
+        ("สิล ห้า", "ศีล 5"),
+        ("สิล 5", "ศีล 5"),
+        ("ศีล ห้า", "ศีล 5"),
+        ("สิลห้า", "ศีล 5"),
+        ("ศีลห้า", "ศีล 5"),
+    ):
+        normalized = normalized.replace(mistaken, corrected)
+
     compact = normalized.replace(" ", "")
     dhamma_intents = (
         "สอนธรรมะหน่อย",

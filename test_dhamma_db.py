@@ -181,6 +181,7 @@ class SearchDhammaTests(unittest.TestCase):
         self.assertGreater(len(en_hit[1]), 1200)
 
         self.assertEqual(normalize_thai_transcript("สิล ห้า คืออะไร"), "ศีล 5 คืออะไร")
+        self.assertEqual(normalize_thai_transcript("ศีลห้า"), "ศีล 5")
         self.assertEqual(normalize_thai_transcript("สอนคำธรรมะหน่อย"), "สอนธรรมะหน่อย")
 
 

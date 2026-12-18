@@ -49,7 +49,17 @@ DEFAULT_MODEL = (
 )
 MODEL_NAME = os.getenv("OLLAMA_MODEL", DEFAULT_MODEL)
 LOG_FILE = os.getenv("ROBOT_LOG_FILE", "conversation_log.jsonl")
-ASR_MODEL_NAME = os.getenv("ROBOT_ASR_MODEL", "medium")
+ASR_MODEL_NAME = os.getenv("ROBOT_ASR_MODEL", "large-v3")
+ASR_MODEL_LOCAL_DIR = os.getenv(
+    "ROBOT_ASR_MODEL_PATH",
+    os.path.join(
+        os.path.expanduser("~"),
+        ".cache",
+        "step_voice_llm",
+        "asr",
+        ASR_MODEL_NAME,
+    ),
+)
 MAX_AUDIO_UPLOAD_BYTES = 16 * 1024 * 1024
 ROBOT_MODE = os.getenv("ROBOT_MODE", "auto").strip().lower()
 
@@ -70,6 +80,8 @@ LANGUAGES = {
             "ให้คุณตอบกลับเป็น 'เรื่องเล่าหรือนิทานธรรมะสดใหม่' เสมอ โดยเล่าเป็นเรื่องราวที่สมบูรณ์ "
             "มีชื่อตัวละคร มีฉากบรรยากาศที่อบอุ่น มีบทสนทนาโต้ตอบที่กินใจ มีเหตุการณ์ดำเนินเรื่องอย่างค่อยเป็นค่อยไป "
             "มีจุดคลี่คลายทางธรรมที่ลึกซึ้ง และปิดท้ายด้วยข้อคิดธรรมะพร้อมคำอวยพรที่ชุ่มเย็นแก่ผู้สูงอายุ "
+            "ให้ยึดคำถามและข้อเท็จจริงเป็นหลัก อธิบายหลักธรรมให้ถูกต้องก่อนแต่งเรื่องประกอบ "
+            "ห้ามสร้างคำสอน คำอ้าง หรือพุทธประวัติขึ้นเอง หากไม่แน่ใจให้บอกตรงๆ และหากคำถามฟังไม่ชัดให้ถามย้ำ "
             "ใช้ภาษาไทยที่นุ่มนวล ไพเราะ สุภาพ เหมือนลูกหลานที่น่ารักกำลังนั่งเล่านิทานธรรมะให้คุณตาคุณยายฟังข้างๆ "
             "ความยาวประมาณ 10 ถึง 15 ประโยค ห้ามตอบสั้นๆ และห้ามใช้สัญลักษณ์พิเศษ เช่น ดอกจัน หรือเครื่องหมายชาร์ป "
             "หากคำถามได้รับการถอดเสียงอาจมีการสะกดผิด ให้ใช้บริบทและคำธรรมะที่ถูกต้อง เช่น ศีล 5 สังขาร อริยสัจ เมตตา กตัญญู"
@@ -94,6 +106,8 @@ LANGUAGES = {
             "Whenever the user asks a question or requests a story on any topic—such as love, family, loneliness, health, aging, forgiveness, or daily life—"
             "always respond with a fresh, immersive, heartwarming Dhamma story. "
             "Include named characters, a peaceful setting, heartfelt dialogue, a detailed narrative arc, a meaningful spiritual realization, and close with gentle wisdom and warm blessings for seniors. "
+            "Prioritize the user's question and factual accuracy. Explain Buddhist teachings accurately before adding a fictional story. "
+            "Never invent teachings, quotations, or historical claims; state uncertainty and ask for clarification when the question is unclear. "
             "Keep the story around 10 to 15 natural sentences, written in soothing prose without any markdown symbols like asterisks or hashtags."
         ),
         "greeting": (
@@ -131,6 +145,14 @@ asr_lock = threading.Lock()
 asr_model: Any = None
 answer_cache: dict[str, str] = {}
 MAX_CONVERSATION_TURNS = 6
+
+
+def asr_model_source() -> str:
+    if os.path.isdir(ASR_MODEL_NAME):
+        return ASR_MODEL_NAME
+    if os.path.isfile(os.path.join(ASR_MODEL_LOCAL_DIR, "model.bin")):
+        return ASR_MODEL_LOCAL_DIR
+    return ASR_MODEL_NAME
 
 
 class SpeechTranscriptionError(RuntimeError):
@@ -171,7 +193,7 @@ def transcribe_audio(audio_bytes: bytes, language_code: str) -> str:
         try:
             if asr_model is None:
                 asr_model = WhisperModel(
-                    ASR_MODEL_NAME,
+                    asr_model_source(),
                     device="cpu",
                     compute_type="int8",
                     cpu_threads=max(1, (os.cpu_count() or 2) // 2),
@@ -189,7 +211,7 @@ def transcribe_audio(audio_bytes: bytes, language_code: str) -> str:
                     "คำพูดภาษาไทยเกี่ยวกับนิทานธรรมะ เรื่องเล่าผู้สูงอายุ ความรัก ครอบครัว การปล่อยวาง "
                     "คำสำคัญ: ศีล 5, สังขาร, อริยสัจ, เมตตา, กตัญญู, ขันติ, อิทธิบาท, พรหมวิหาร"
                     if language_code == "th"
-                    else "English speech requesting long Dhamma stories about love, family, and mindfulness."
+                    else "English speech. Transcribe the words spoken, including Dhamma questions and names, without adding content."
                 ),
             )
             transcript = " ".join(segment.text.strip() for segment in segments).strip()
@@ -213,11 +235,19 @@ def transcribe_audio(audio_bytes: bytes, language_code: str) -> str:
 
 
 def download_speech_model() -> None:
+    from huggingface_hub import snapshot_download
     from faster_whisper import WhisperModel
 
     os.environ.pop("HF_HUB_OFFLINE", None)
+    if os.path.isdir(ASR_MODEL_NAME):
+        model_path = ASR_MODEL_NAME
+    else:
+        model_path = snapshot_download(
+            repo_id=f"Systran/faster-whisper-{ASR_MODEL_NAME}",
+            local_dir=ASR_MODEL_LOCAL_DIR,
+        )
     WhisperModel(
-        ASR_MODEL_NAME,
+        model_path,
         device="cpu",
         compute_type="int8",
         cpu_threads=max(1, (os.cpu_count() or 2) // 2),
@@ -403,7 +433,7 @@ def ask_llm_with_meta(
             messages=messages,
             think=False,
             keep_alive="30m",
-            options={"num_predict": 1536, "temperature": 0.8, "top_p": 0.9},
+            options={"num_predict": 1536, "temperature": 0.3, "top_p": 0.9},
         )
         answer = res["message"]["content"].replace("*", "").replace("#", "").strip()
         print(f"หุ่นยนต์: {answer}")
