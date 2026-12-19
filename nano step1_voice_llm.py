@@ -14,7 +14,7 @@ import time
 import wave
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Callable, Optional, Protocol, cast
+from typing import Protocol, cast
 
 import aiohttp
 import edge_tts
@@ -34,6 +34,7 @@ from robot_tts import (
 from dhamma_db import (
     get_teaching_by_key,
     get_teaching_title_by_key,
+    get_teachings_by_category,
     init_db,
     log_dhamma_interaction,
     normalize_thai_transcript,
@@ -128,7 +129,7 @@ LANGUAGES = {
             "ให้เล่าเป็นเรื่องเล่าธรรมะหรือนิทานธรรมะสดใหม่ มีชื่อตัวละคร มีฉากบรรยากาศที่อบอุ่น "
             "มีบทสนทนาโต้ตอบที่กินใจ มีข้อคิดธรรมะที่ลึกซึ้ง และปิดท้ายด้วยคำอวยพรที่อบอุ่นใจแก่ผู้สูงอายุ "
             "ก่อนเริ่มเล่า ให้เกริ่นสั้นๆ ว่าเรื่องนี้เกี่ยวกับอะไร แล้วพูดชื่อเรื่อง "
-            "จากนั้นจึงเล่าเนื้อหา ความยาวประมาณ 35 ถึง 40 ประโยค "
+            "จากนั้นจึงเล่าเนื้อหา ความยาวประมาณ 10 ถึง 15 ประโยค "
             "ห้ามตอบสั้นๆ และห้ามใช้สัญลักษณ์พิเศษ"
         ),
         "greeting": (
@@ -151,12 +152,12 @@ LANGUAGES = {
         "system_prompt": (
             "You are a warm, gentle Dhamma storyteller for senior listeners. "
             "Whatever topic the user asks about—love, family, loneliness, aging, letting go, or daily life—"
-            "always tell a fresh, heartwarming Dhamma story of 35 to 40 natural sentences with named characters, "
+            "always tell a fresh, heartwarming Dhamma story of 10 to 15 natural sentences with named characters, "
             "heartfelt dialogue, a peaceful setting, deep spiritual insight, and a warm blessing at the end. "
             "Briefly introduce what the story is about and state its title before telling the story, without special symbols."
         ),
         "greeting": "Warm greetings. Today I invite you to relax and enjoy extended, heartwarming Dhamma stories to bring peace to your heart.",
-        "topic_prompt": "What kind of story would you like to hear? Tell me the topic, and I'll tell it in English.",
+        "topic_prompt": "What would you like to hear about? Please tell me your preferred topic.",
         "topic_acknowledgement": "Sure. I will choose a story related to that topic.",
         "topic_fallback_acknowledgement": "I could not find a matching story, so I will choose another story from the database.",
         "topic_unavailable": "Sorry, there are no stories available in the database right now.",
@@ -183,6 +184,21 @@ remote_question_lock = threading.Lock()
 
 class _GoogleSpeechRecognizer(Protocol):
     def recognize_google(self, audio_data: sr.AudioData, language: str = "en-US") -> str: ...
+
+
+def warm_up_llm():
+    """อุ่นเครื่องโมเดล Ollama รอไว้ใน RAM ตั้งแต่เปิดโปรแกรม"""
+    try:
+        ollama.chat(
+            model=MODEL_NAME,
+            messages=[{"role": "user", "content": "สวัสดี"}],
+            think=False,
+            keep_alive="30m",
+            options={"num_predict": 1},
+        )
+        print(f"[LLM] Model '{MODEL_NAME}' warmed up and ready.")
+    except Exception as error:
+        print(f"[LLM] Warm-up skipped: {error}")
 
 
 def get_teaching_text(topic_key: str, language_code: str) -> str:
@@ -260,12 +276,7 @@ def listen():
         return None, language_code, language_revision
 
 
-def answer_question(
-    prompt_text: str,
-    language_code: str,
-    source: str,
-    on_partial: Optional[Callable[[str], None]] = None,
-) -> str:
+def answer_question(prompt_text: str, language_code: str, source: str) -> str:
     print("กำลังเรียบเรียงเรื่องเล่าธรรมะ...")
     cleaned_question = (
         normalize_thai_transcript(prompt_text) if language_code == "th" else prompt_text.strip()
@@ -273,46 +284,27 @@ def answer_question(
     language = LANGUAGES[language_code]
 
     story_prompt = (
-        f"ช่วยแต่งและเล่าเรื่องเล่าธรรมะหรือนิทานธรรมะสดใหม่ ความยาว 35 ถึง 40 ประโยค "
+        f"ช่วยแต่งและเล่าเรื่องเล่าธรรมะหรือนิทานธรรมะสดใหม่ ความยาว 10 ถึง 15 ประโยค "
         f"มีตัวละครและบทสนทนาที่อบอุ่น สำหรับผู้สูงอายุ เกี่ยวกับหัวข้อนี้ให้ฟังหน่อยครับ: {cleaned_question}"
         if language_code == "th"
-        else f"Please create and tell a fresh, warm Dhamma story in 35 to 40 sentences with characters and heartfelt dialogue for senior listeners about: {cleaned_question}"
+        else f"Please create and tell a fresh, warm Dhamma story in 10 to 15 sentences with characters and heartfelt dialogue for senior listeners about: {cleaned_question}"
     )
 
-    messages = [
-        {"role": "system", "content": language["system_prompt"]},
-        {"role": "user", "content": story_prompt},
-    ]
-    if on_partial is None:
-        response = ollama.chat(
-            model=MODEL_NAME,
-            messages=messages,
-            think=False,
-            keep_alive="30m",
-            stream=False,
-            options={"num_predict": 4000, "temperature": 0.8, "top_p": 0.9},
-        )
-        answer = response.message.content
-        if answer is None:
-            raise RuntimeError("Ollama returned an empty story response")
-    else:
-        response_stream = ollama.chat(
-            model=MODEL_NAME,
-            messages=messages,
-            think=False,
-            keep_alive="30m",
-            stream=True,
-            options={"num_predict": 4000, "temperature": 0.8, "top_p": 0.9},
-        )
-        answer_parts = []
-        for chunk in response_stream:
-            partial = chunk.message.content
-            if partial is None:
-                continue
-            answer_parts.append(partial)
-            on_partial(partial)
-        answer = "".join(answer_parts)
-    answer = answer.replace("*", "").replace("#", "").strip()
+    res = ollama.chat(
+        model=MODEL_NAME,
+        messages=[
+            {"role": "system", "content": language["system_prompt"]},
+            {"role": "user", "content": story_prompt},
+        ],
+        think=False,
+        keep_alive="30m",
+        options={
+            "num_predict": 700,
+            "temperature": 0.7,
+            "top_p": 0.9,
+        },
+    )
+    answer = res["message"]["content"].replace("*", "").replace("#", "").strip()
     log_dhamma_interaction(
         source=source,
         lang=language_code,
@@ -326,97 +318,8 @@ def answer_question(
     return answer
 
 
-def ask_llm_and_speak(prompt_text, language_code, source, revision):
-    speech_futures = []
-    speech_buffer = ""
-
-    with ThreadPoolExecutor(max_workers=1) as speech_executor:
-        def queue_partial(partial: str):
-            nonlocal speech_buffer
-            if revision != shared["language_revision"]:
-                return
-            speech_buffer += partial.replace("*", "").replace("#", "")
-
-            while len(speech_buffer) >= 240:
-                boundary = max(
-                    speech_buffer.rfind(mark, 0, 240)
-                    for mark in ".!?。！？\n"
-                )
-                if boundary >= 120:
-                    split_at = boundary + 1
-                else:
-                    split_at = speech_buffer.rfind(" ", 0, 240)
-                    if split_at < 120:
-                        split_at = 240
-
-                speech_text = speech_buffer[:split_at].strip()
-                speech_buffer = speech_buffer[split_at:].lstrip()
-                if speech_text:
-                    speech_futures.append(
-                        speech_executor.submit(
-                            speak,
-                            speech_text,
-                            language_code,
-                            revision,
-                        )
-                    )
-
-        try:
-            answer = ask_llm(
-                prompt_text,
-                language_code,
-                source=source,
-                on_partial=queue_partial,
-            )
-        except Exception:
-            for future in speech_futures:
-                try:
-                    future.result()
-                except Exception as error:
-                    print(f"[TTS] Partial story playback failed: {error}")
-            raise
-
-        if speech_buffer.strip():
-            speech_futures.append(
-                speech_executor.submit(
-                    speak,
-                    speech_buffer.strip(),
-                    language_code,
-                    revision,
-                )
-            )
-        for future in speech_futures:
-            future.result()
-
-    return answer
-
-
-def warm_up_llm():
-    try:
-        ollama.chat(
-            model=MODEL_NAME,
-            messages=[{"role": "user", "content": "Ready."}],
-            think=False,
-            keep_alive="30m",
-            options={"num_predict": 1},
-        )
-        print(f"[LLM] Model {MODEL_NAME} is ready.")
-    except (httpx.HTTPError, ollama.ResponseError) as error:
-        print(f"[LLM] Model warm-up failed: {error}")
-
-
-def ask_llm(
-    prompt_text: str,
-    language_code: str,
-    source: str = "microphone",
-    on_partial: Optional[Callable[[str], None]] = None,
-) -> str:
-    return answer_question(
-        prompt_text,
-        language_code,
-        source=source,
-        on_partial=on_partial,
-    )
+def ask_llm(prompt_text: str, language_code: str, source: str = "microphone") -> str:
+    return answer_question(prompt_text, language_code, source=source)
 
 
 async def save_tts(
@@ -559,12 +462,21 @@ def process_remote_question(question):
         return revision == shared["language_revision"]
 
 
-def speak_greeting(language_code, revision):
-    if revision != shared["language_revision"]:
-        return
-    greeting = get_teaching_text("greeting", language_code) or LANGUAGES[language_code]["greeting"]
-    shared["last_answer"] = greeting
-    speak(greeting, language_code, revision)
+def speak_project_material(language_code, revision):
+    playlist = get_teachings_by_category(
+        language_code,
+        ("overview", "teaching_guide", "story"),
+    )
+    if not playlist:
+        fallback = get_teaching_text("project_summary", language_code)
+        title = get_teaching_title_by_key("project_summary", lang=language_code)
+        playlist = [(title or "", fallback)] if fallback else []
+    for title, content in playlist:
+        if revision != shared["language_revision"]:
+            break
+        text = format_teaching_for_speech(title, content, language_code) if title else content
+        shared["last_answer"] = text
+        speak(text, language_code, revision)
 
 
 def tell_random_teaching_for_topic(
@@ -656,7 +568,8 @@ def tell_random_teaching_for_topic(
 
 def announce_language(language_code, revision):
     try:
-        speak_greeting(language_code, revision)
+        if revision == shared["language_revision"]:
+            speak_project_material(language_code, revision)
     finally:
         with announcement_condition:
             if revision == shared["language_revision"]:
@@ -666,13 +579,20 @@ def announce_language(language_code, revision):
 
 def bot_loop():
     time.sleep(0.5)
+    # อุ่นเครื่องโมเดลรอไว้ตั้งแต่หุ่นยนต์เริ่มพูดเกริ่น
+    threading.Thread(target=warm_up_llm, daemon=True).start()
+
     active_language = shared["language"]
     active_revision = shared["language_revision"]
-    awaiting_initial_topic = True
+    awaiting_initial_topic = active_revision == 0
     if active_revision == 0:
         greeting = get_teaching_text("greeting", active_language) or LANGUAGES[active_language]["greeting"]
         shared["last_answer"] = greeting
         speak(greeting, active_language, active_revision)
+        if shared["language_revision"] == active_revision:
+            prompt = LANGUAGES[active_language]["topic_prompt"]
+            shared["last_answer"] = prompt
+            speak(prompt, active_language, active_revision)
     else:
         with announcement_condition:
             while (
@@ -682,14 +602,8 @@ def bot_loop():
             ):
                 announcement_condition.wait()
 
-    if awaiting_initial_topic and shared["language_revision"] == active_revision:
-        prompt = LANGUAGES[active_language]["topic_prompt"]
-        shared["last_answer"] = prompt
-        speak(prompt, active_language, active_revision)
-
     while shared["running"]:
         if shared["language_revision"] != active_revision:
-            awaiting_initial_topic = True
             active_language = shared["language"]
             active_revision = shared["language_revision"]
             if shared["announced_revision"] != active_revision:
@@ -711,7 +625,6 @@ def bot_loop():
 
         question, _, input_revision = listen()
         if input_revision != active_revision:
-            awaiting_initial_topic = True
             active_language = shared["language"]
             active_revision = shared["language_revision"]
             if shared["announced_revision"] != active_revision:
@@ -738,21 +651,22 @@ def bot_loop():
             speak(language["shutdown"], active_language, active_revision)
             shared["running"] = False
             break
-        if awaiting_initial_topic:
-            awaiting_initial_topic = False
-            ask_llm_and_speak(
-                question,
-                active_language,
-                source="microphone",
-                revision=active_revision,
-            )
-            continue
-        ask_llm_and_speak(
-            question,
-            active_language,
-            source="microphone",
-            revision=active_revision,
+
+        awaiting_initial_topic = False
+        ack = (
+            f"รับทราบครับ เดี๋ยวผมเรียบเรียงเรื่องเกี่ยวกับ {question} ให้ฟังสักครู่นะครับ"
+            if active_language == "th"
+            else f"Got it. Give me a moment to prepare a story about {question}."
         )
+
+        # ให้ LLM แต่งเรื่องจนเสร็จสมบูรณ์ในพื้นหลัง ขนานไปกับตอนที่หุ่นยนต์พูดตอบรับ
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            story_future = executor.submit(ask_llm, question, active_language, "microphone")
+            speak(ack, active_language, active_revision)
+            answer = story_future.result()
+
+        if shared["language_revision"] == active_revision and answer:
+            speak(answer, active_language, active_revision)
 
 
 def language_from_key_event(event):
@@ -1051,7 +965,6 @@ def ui_loop():
     blink_duration = 0.16
 
     bot_thread = threading.Thread(target=bot_loop, daemon=True)
-    threading.Thread(target=warm_up_llm, daemon=True).start()
     bot_thread.start()
 
     while shared["running"]:
