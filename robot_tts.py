@@ -89,6 +89,16 @@ def synthesize_fallback_wav(text: str, wav_path: str, language_code: str) -> boo
         if language_code == "th"
         else os.getenv("PIPER_MODEL_EN")
     ) or os.getenv("PIPER_MODEL_PATH")
+    if not piper_model and language_code == "th":
+        local_data_dir = Path(
+            os.getenv("LOCALAPPDATA", str(Path.home() / ".local" / "share"))
+        )
+        piper_model = str(
+            local_data_dir
+            / "step_voice_llm"
+            / "voices"
+            / "th_TH-tsync2-medium.onnx"
+        )
 
     if piper_model and os.path.exists(piper_model):
         try:

@@ -4,7 +4,6 @@ import ipaddress
 import json
 import math
 import os
-import platform
 import random
 import socket
 import sys
@@ -110,11 +109,7 @@ def estimate_wav_timing(wav_path: str, text: str):
 
 init_db()
 
-DEFAULT_MODEL = (
-    "qwen2.5:1.5b"
-    if platform.machine().lower().startswith(("arm", "aarch"))
-    else "qwen3.5:4b"
-)
+DEFAULT_MODEL = "qwen3.5:4b"
 MODEL_NAME = os.getenv("OLLAMA_MODEL", DEFAULT_MODEL)
 LANGUAGES = {
     "th": {
@@ -125,12 +120,15 @@ LANGUAGES = {
         "recognition": "th-TH",
         "system_prompt": (
             "คุณคือหุ่นยนต์นักเล่านิทานธรรมะผู้เปี่ยมด้วยความเมตตา สำหรับเล่าให้ผู้สูงอายุฟัง "
-            "ไม่ว่าผู้ฟังจะถามเรื่องใด หรือขอให้เล่าเรื่องอะไร เช่น ความรัก ครอบครัว ความเหงา สุขภาพ การปล่อยวาง หรือเรื่องอื่นๆ "
-            "ให้เล่าเป็นเรื่องเล่าธรรมะหรือนิทานธรรมะสดใหม่ มีชื่อตัวละคร มีฉากบรรยากาศที่อบอุ่น "
-            "มีบทสนทนาโต้ตอบที่กินใจ มีข้อคิดธรรมะที่ลึกซึ้ง และปิดท้ายด้วยคำอวยพรที่อบอุ่นใจแก่ผู้สูงอายุ "
-            "ก่อนเริ่มเล่า ให้เกริ่นสั้นๆ ว่าเรื่องนี้เกี่ยวกับอะไร แล้วพูดชื่อเรื่อง "
-            "จากนั้นจึงเล่าเนื้อหา ความยาวประมาณ 10 ถึง 15 ประโยค "
-            "ห้ามตอบสั้นๆ และห้ามใช้สัญลักษณ์พิเศษ"
+            "แต่งเรื่องธรรมะสดใหม่ให้ตรงกับหัวข้อที่ผู้ฟังขอ "
+            "เล่าเป็นร้อยแก้วต่อเนื่อง 30 ถึง 40 ประโยคเต็ม โดยเริ่มจากเหตุการณ์ในเรื่องทันที "
+            "ความยาวนี้เป็นข้อกำหนดสำคัญ ห้ามจบเรื่องก่อนเล่าครบอย่างน้อย 30 ประโยค "
+            "ดำเนินเรื่องสามช่วงต่อเนื่อง ช่วงละประมาณ 10 ถึง 12 ประโยค โดยห้ามแสดงการแบ่งช่วง "
+            "ใส่เครื่องหมายจุดท้ายประโยคเพื่อเว้นจังหวะการพูด แต่ห้ามขึ้นบรรทัดใหม่ "
+            "ให้ตัวละครและบทสนทนาปรากฏอย่างเป็นธรรมชาติภายในเรื่อง "
+            "สอดแทรกข้อคิดและคำอวยพรไว้ในตอนจบของเรื่องเดียวกัน ห้ามแยกย่อหน้าหรือหัวข้อสรุปข้อคิด "
+            "ห้ามเกริ่นนำ ห้ามตั้งชื่อเรื่อง ห้ามแนะนำตัวละครแยกเป็นรายการ "
+            "ห้ามใช้หัวข้อ รายการ หรือลำดับเลข และห้ามเปลี่ยนไปเล่าเรื่องนอกหัวข้อที่ผู้ฟังขอ"
         ),
         "greeting": (
             "เจริญพรครับคุณตาคุณยาย วันนี้ขอเชิญพักผ่อนตามสบาย แล้วมาร่วมรับฟังเรื่องเล่าธรรมะขนาดยาว "
@@ -152,7 +150,7 @@ LANGUAGES = {
         "system_prompt": (
             "You are a warm, gentle Dhamma storyteller for senior listeners. "
             "Whatever topic the user asks about—love, family, loneliness, aging, letting go, or daily life—"
-            "always tell a fresh, heartwarming Dhamma story of 10 to 15 natural sentences with named characters, "
+            "always tell a fresh, heartwarming Dhamma story of 30 to 40 natural sentences with named characters, "
             "heartfelt dialogue, a peaceful setting, deep spiritual insight, and a warm blessing at the end. "
             "Briefly introduce what the story is about and state its title before telling the story, without special symbols."
         ),
@@ -284,10 +282,17 @@ def answer_question(prompt_text: str, language_code: str, source: str) -> str:
     language = LANGUAGES[language_code]
 
     story_prompt = (
-        f"ช่วยแต่งและเล่าเรื่องเล่าธรรมะหรือนิทานธรรมะสดใหม่ ความยาว 10 ถึง 15 ประโยค "
-        f"มีตัวละครและบทสนทนาที่อบอุ่น สำหรับผู้สูงอายุ เกี่ยวกับหัวข้อนี้ให้ฟังหน่อยครับ: {cleaned_question}"
+        f"ช่วยเล่านิทานธรรมะสำหรับผู้สูงอายุเกี่ยวกับหัวข้อ {cleaned_question} "
+        "ต้องเล่าให้ครบ 30 ถึง 40 ประโยคเต็ม ความยาวนี้เป็นข้อกำหนดสำคัญ ห้ามจบก่อนครบ 30 ประโยค "
+        "ดำเนินเรื่องสามช่วงต่อเนื่อง ช่วงละประมาณ 10 ถึง 12 ประโยค แต่ห้ามแสดงการแบ่งช่วง "
+        "เขียนเป็นเรื่องเล่าร้อยแก้วต่อเนื่องและใส่เครื่องหมายจุดท้ายประโยคเพื่อเว้นจังหวะการพูด "
+        "ห้ามขึ้นบรรทัดใหม่ "
+        "เริ่มที่เหตุการณ์ทันที ไม่ต้องเกริ่น ไม่ต้องตั้งชื่อเรื่อง "
+        "ไม่ต้องแนะนำตัวละครแยกต่างหาก และห้ามแบ่งเป็นหัวข้อ รายการ หรือลำดับเลข "
+        "ให้มีบทสนทนาตามธรรมชาติ และสอดแทรกข้อคิดกับคำอวยพรในตอนจบของเรื่องเดียวกัน "
+        "ห้ามแยกย่อหน้าหรือหัวข้อสรุปข้อคิด"
         if language_code == "th"
-        else f"Please create and tell a fresh, warm Dhamma story in 10 to 15 sentences with characters and heartfelt dialogue for senior listeners about: {cleaned_question}"
+        else f"Please create and tell a fresh, warm Dhamma story in 30 to 40 sentences with characters and heartfelt dialogue for senior listeners about: {cleaned_question}"
     )
 
     res = ollama.chat(
@@ -299,12 +304,12 @@ def answer_question(prompt_text: str, language_code: str, source: str) -> str:
         think=False,
         keep_alive="30m",
         options={
-            "num_predict": 700,
+            "num_predict": 1800,
             "temperature": 0.7,
             "top_p": 0.9,
         },
     )
-    answer = res["message"]["content"].replace("*", "").replace("#", "").strip()
+    answer = " ".join(res["message"]["content"].replace("*", "").replace("#", "").split())
     log_dhamma_interaction(
         source=source,
         lang=language_code,
@@ -663,7 +668,19 @@ def bot_loop():
         with ThreadPoolExecutor(max_workers=1) as executor:
             story_future = executor.submit(ask_llm, question, active_language, "microphone")
             speak(ack, active_language, active_revision)
-            answer = story_future.result()
+            try:
+                answer = story_future.result()
+            except (ollama.ResponseError, httpx.HTTPError, OSError) as error:
+                print(f"[LLM] Story generation failed with '{MODEL_NAME}': {error}")
+                shared["status"] = "เรียกใช้โมเดลแต่งเรื่องไม่สำเร็จ กรุณาตรวจสอบ Ollama"
+                error_message = (
+                    "ขออภัยครับ ตอนนี้เรียกใช้โมเดลแต่งเรื่องไม่ได้ "
+                    "กรุณาตรวจสอบบริการ Ollama แล้วลองใหม่อีกครั้ง"
+                    if active_language == "th"
+                    else "Sorry, I could not reach the story model. Please check Ollama and try again."
+                )
+                speak(error_message, active_language, active_revision)
+                continue
 
         if shared["language_revision"] == active_revision and answer:
             speak(answer, active_language, active_revision)
