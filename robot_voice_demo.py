@@ -13,6 +13,7 @@ from robot_tts import (
     THAI_STORY_VOICE,
     edge_tts_available,
     synthesize_fallback_wav,
+    synthesize_voice_studio_wav,
 )
 
 ROBOT_MODE = os.getenv("ROBOT_MODE", "auto").strip().lower()
@@ -24,6 +25,12 @@ def prepare_voice(audio_dir: str, language_code: str) -> tuple[str, str]:
     greeting = THAI_GREETING if language_code == "th" else ENGLISH_GREETING
     is_thai = language_code == "th"
     voice = THAI_STORY_VOICE if is_thai else "en-US-GuyNeural"
+    studio_audio = synthesize_voice_studio_wav(greeting, language_code)
+    if studio_audio is not None:
+        wav_path = os.path.join(audio_dir, f"robot-greeting-{language_code}.wav")
+        with open(wav_path, "wb") as audio_file:
+            audio_file.write(studio_audio)
+        return wav_path, f"{language_code} Voice Studio voice"
     if ROBOT_MODE != "offline" and edge_tts_available():
         mp3_path = os.path.join(audio_dir, f"robot-greeting-{language_code}.mp3")
         for attempt in range(2):

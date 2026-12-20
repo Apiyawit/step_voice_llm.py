@@ -1,19 +1,34 @@
+import array
+import io
+import ipaddress
 import os
+import re
 import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import threading
 import time
+import urllib.parse
 import wave
 from pathlib import Path
 
+import httpx
+
 
 THAI_STORY_VOICE = "th-TH-NiwatNeural"
-THAI_STORY_RATE = "-20%"
+THAI_STORY_RATE = "-25%"
 THAI_STORY_PITCH = "-2Hz"
 THAI_PIPER_LENGTH_SCALE = 1.15
 THAI_PIPER_SENTENCE_SILENCE = 0.4
+VOICE_STUDIO_MAX_CHARACTERS = 600
+VOICE_STUDIO_PAUSE_MS = 320
+VOICE_STUDIO_EDGE_FADE_MS = 5
+VOICE_STUDIO_SPEED = 0.92
+VOICE_STUDIO_EMOTION = "warm"
+VOICE_STUDIO_WEIGHT = "own"
+VOICE_STUDIO_TONE = 0
 
 _piper_voice = None
 _piper_voice_path = None
@@ -21,6 +36,214 @@ _piper_voice_lock = threading.Lock()
 _edge_tts_check_lock = threading.Lock()
 _edge_tts_checked_at = 0.0
 _edge_tts_is_available = False
+
+
+def _voice_studio_chunks(text: str) -> list[str]:
+    remaining = text.strip()
+    chunks = []
+    while len(remaining) > VOICE_STUDIO_MAX_CHARACTERS:
+        limit = VOICE_STUDIO_MAX_CHARACTERS
+        boundary = max(
+            (
+                remaining.rfind(mark, 0, limit) + 1
+                for mark in ".!?。！？\n"
+            ),
+            default=0,
+        )
+        if boundary < limit // 2:
+            boundary = remaining.rfind(" ", 0, limit)
+        if boundary <= 0:
+            boundary = limit
+        chunks.append(remaining[:boundary].strip())
+        remaining = remaining[boundary:].strip()
+    if remaining:
+        chunks.append(remaining)
+    return chunks
+
+
+def _fade_pcm16_edges(audio: bytes, channels: int, frame_rate: int) -> bytes:
+    samples = array.array("h")
+    samples.frombytes(audio)
+    if samples.itemsize != 2:
+        raise ValueError("This platform does not support 16-bit PCM samples")
+    if sys.byteorder != "little":
+        samples.byteswap()
+
+    frame_count = len(samples) // channels
+    fade_frames = min(
+        round(frame_rate * VOICE_STUDIO_EDGE_FADE_MS / 1000),
+        frame_count // 2,
+    )
+    if fade_frames > 1:
+        for frame in range(fade_frames):
+            fade_in = frame / (fade_frames - 1)
+            fade_out = 1 - fade_in
+            for channel in range(channels):
+                start = frame * channels + channel
+                end = (frame_count - fade_frames + frame) * channels + channel
+                samples[start] = round(samples[start] * fade_in)
+                samples[end] = round(samples[end] * fade_out)
+
+    if sys.byteorder != "little":
+        samples.byteswap()
+    return samples.tobytes()
+
+
+def _join_voice_studio_wavs(audio_segments: list[bytes]) -> bytes:
+    output = io.BytesIO()
+    params = None
+    with wave.open(output, "wb") as joined:
+        for index, audio in enumerate(audio_segments):
+            with wave.open(io.BytesIO(audio), "rb") as segment:
+                segment_params = segment.getparams()
+                current_format = (
+                    segment_params.nchannels,
+                    segment_params.sampwidth,
+                    segment_params.framerate,
+                    segment_params.comptype,
+                    segment_params.compname,
+                )
+                if segment_params.comptype != "NONE":
+                    raise ValueError("Voice Studio returned a compressed WAV file")
+                if params is None:
+                    params = current_format
+                    joined.setnchannels(segment_params.nchannels)
+                    joined.setsampwidth(segment_params.sampwidth)
+                    joined.setframerate(segment_params.framerate)
+                    joined.setcomptype(segment_params.comptype, segment_params.compname)
+                elif current_format != params:
+                    raise ValueError("Voice Studio returned incompatible WAV formats")
+                audio = segment.readframes(segment_params.nframes)
+                if segment_params.sampwidth == 2:
+                    audio = _fade_pcm16_edges(
+                        audio,
+                        segment_params.nchannels,
+                        segment_params.framerate,
+                    )
+                joined.writeframes(audio)
+                if index + 1 < len(audio_segments):
+                    pause_frames = round(
+                        segment_params.framerate * VOICE_STUDIO_PAUSE_MS / 1000
+                    )
+                    silence = b"\0" * (
+                        pause_frames
+                        * segment_params.nchannels
+                        * segment_params.sampwidth
+                    )
+                    joined.writeframes(silence)
+    return output.getvalue()
+
+
+def synthesize_voice_studio_wav(text: str, language_code: str) -> bytes | None:
+    """Use a trained Voice Studio voice for Thai when configured.
+
+    Set VOICE_STUDIO_URL, VOICE_STUDIO_KEY, and VOICE_STUDIO_VOICE_ID.
+    ROBOT_TTS_PROVIDER=auto uses it when configured; "edge" disables it and
+    "voice-studio" requires that configuration.
+    """
+    provider = os.getenv("ROBOT_TTS_PROVIDER", "auto").strip().lower()
+    if provider not in {"auto", "edge", "voice-studio"}:
+        raise RuntimeError(
+            "ROBOT_TTS_PROVIDER must be auto, edge, or voice-studio."
+        )
+    if provider == "edge" or language_code != "th":
+        return None
+    if not text.strip():
+        return None
+
+    base_url = os.getenv("VOICE_STUDIO_URL", "").strip()
+    api_key = os.getenv("VOICE_STUDIO_KEY", "").strip()
+    voice_id = os.getenv("VOICE_STUDIO_VOICE_ID", "").strip()
+    configured = (bool(base_url), bool(api_key), bool(voice_id))
+    if provider == "voice-studio" and not all(configured):
+        raise RuntimeError(
+            "Set VOICE_STUDIO_URL, VOICE_STUDIO_KEY, and VOICE_STUDIO_VOICE_ID."
+        )
+    if any(configured) and not all(configured):
+        raise RuntimeError(
+            "Voice Studio configuration is incomplete; set all three VOICE_STUDIO_* values."
+        )
+    if not all(configured):
+        return None
+    if not re.fullmatch(r"[0-9a-f]{12}", voice_id):
+        raise ValueError("VOICE_STUDIO_VOICE_ID must be a 12-character lowercase hex ID.")
+
+    parsed_url = urllib.parse.urlsplit(base_url)
+    if parsed_url.scheme not in {"http", "https"} or not parsed_url.hostname:
+        raise ValueError("VOICE_STUDIO_URL must be an HTTP or HTTPS base URL.")
+    if parsed_url.query or parsed_url.fragment:
+        raise ValueError("VOICE_STUDIO_URL must not include a query or fragment.")
+    is_loopback = parsed_url.hostname.lower() == "localhost"
+    try:
+        is_loopback = is_loopback or ipaddress.ip_address(parsed_url.hostname).is_loopback
+    except ValueError:
+        pass
+    if parsed_url.scheme != "https" and not is_loopback:
+        raise ValueError("Use HTTPS for a non-local Voice Studio URL.")
+
+    endpoint = f"{base_url.rstrip('/')}/api/voices/{voice_id}/speak"
+    segments = []
+    try:
+        with httpx.Client(timeout=120.0, follow_redirects=False) as client:
+            voices_response = client.get(
+                f"{base_url.rstrip('/')}/api/voices",
+                params={"k": api_key},
+            )
+            if voices_response.status_code != 200:
+                raise RuntimeError(
+                    "Voice Studio could not verify the selected voice "
+                    f"(HTTP {voices_response.status_code})."
+                )
+            try:
+                voices = voices_response.json()
+            except ValueError as error:
+                raise RuntimeError(
+                    "Voice Studio returned invalid voice metadata."
+                ) from error
+            selected_voice = next(
+                (
+                    voice
+                    for voice in voices
+                    if isinstance(voice, dict) and voice.get("id") == voice_id
+                ),
+                None,
+            ) if isinstance(voices, list) else None
+            if not selected_voice or selected_voice.get("sex") != "male":
+                print(
+                    "[TTS] Voice Studio voice is not marked male; "
+                    "using the male Thai fallback voice."
+                )
+                return None
+
+            for chunk in _voice_studio_chunks(text):
+                response = client.post(
+                    endpoint,
+                    params={"k": api_key},
+                    json={
+                        "text": chunk,
+                        "likeness": "half",
+                        "speed": VOICE_STUDIO_SPEED,
+                        "emotion": VOICE_STUDIO_EMOTION,
+                        "weight": VOICE_STUDIO_WEIGHT,
+                        "tone": VOICE_STUDIO_TONE,
+                    },
+                )
+                if response.status_code != 200:
+                    raise RuntimeError(
+                        "Voice Studio rejected speech synthesis "
+                        f"(HTTP {response.status_code}). Check its key, voice ID, "
+                        "and trained voice."
+                    )
+                segments.append(response.content)
+    except httpx.HTTPError:
+        raise RuntimeError(
+            "Could not reach Voice Studio. Check VOICE_STUDIO_URL and that the service is running."
+        ) from None
+
+    try:
+        return _join_voice_studio_wavs(segments)
+    except (EOFError, OSError, wave.Error, ValueError) as error:
+        raise RuntimeError(f"Voice Studio returned invalid audio: {error}") from error
 
 
 def edge_tts_available(timeout: float = 1.5, cache_seconds: float = 15.0) -> bool:

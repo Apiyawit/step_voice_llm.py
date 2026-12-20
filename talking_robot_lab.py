@@ -29,6 +29,7 @@ from robot_tts import (
     edge_tts_available,
     estimate_wav_timing,
     synthesize_fallback_wav,
+    synthesize_voice_studio_wav,
 )
 from dhamma_db import (
     get_playlist_by_category,
@@ -514,17 +515,33 @@ def speak(text: str, language_code=None, expected_revision=None):
         expected_revision = shared["language_revision"]
     lang_code = language_code or shared["language"]
     language = LANGUAGES[lang_code]
-    online_ready = ROBOT_MODE != "offline" and edge_tts_available()
-    if ROBOT_MODE != "offline" and not online_ready:
+    studio_audio = synthesize_voice_studio_wav(text, lang_code)
+    online_ready = (
+        studio_audio is None
+        and ROBOT_MODE != "offline"
+        and edge_tts_available()
+    )
+    if studio_audio is None and ROBOT_MODE != "offline" and not online_ready:
         print("[TTS] Edge TTS endpoint unavailable; trying fallback TTS.")
-    suffix = ".mp3" if online_ready else ".wav"
+    suffix = (
+        ".wav"
+        if studio_audio is not None
+        else ".mp3"
+        if online_ready
+        else ".wav"
+    )
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as audio_file:
         audio_path = audio_file.name
 
     try:
         speech_timing = []
-        used_offline = not online_ready
-        if online_ready:
+        used_offline = studio_audio is None and not online_ready
+        if studio_audio is not None:
+            with open(audio_path, "wb") as audio_file:
+                audio_file.write(studio_audio)
+            print("[TTS] Using Voice Studio voice.")
+            speech_timing = estimate_wav_timing(audio_path, text)
+        elif online_ready:
             try:
                 for attempt in range(2):
                     try:
