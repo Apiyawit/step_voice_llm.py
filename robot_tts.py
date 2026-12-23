@@ -8,6 +8,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -18,17 +19,25 @@ import httpx
 
 
 THAI_STORY_VOICE = "th-TH-NiwatNeural"
-THAI_STORY_RATE = "-25%"
-THAI_STORY_PITCH = "-2Hz"
-THAI_PIPER_LENGTH_SCALE = 1.15
-THAI_PIPER_SENTENCE_SILENCE = 0.4
+THAI_STORY_RATE = "-37%"
+THAI_STORY_PITCH = "-4Hz"
+THAI_PIPER_LENGTH_SCALE = 1.28
+THAI_PIPER_SENTENCE_SILENCE = 0.65
 VOICE_STUDIO_MAX_CHARACTERS = 600
 VOICE_STUDIO_PAUSE_MS = 320
 VOICE_STUDIO_EDGE_FADE_MS = 5
-VOICE_STUDIO_SPEED = 0.92
+VOICE_STUDIO_SPEED = 0.84
 VOICE_STUDIO_EMOTION = "warm"
 VOICE_STUDIO_WEIGHT = "own"
 VOICE_STUDIO_TONE = 0
+
+# --- ตั้งค่าเสียงโคลนจากไฟล์ download.mp3 (F5-TTS) ---
+CLONED_REF_AUDIO = os.getenv("CLONED_REF_AUDIO", "ref_voice.wav").strip()
+CLONED_REF_TEXT = os.getenv(
+    "CLONED_REF_TEXT",
+    "ได้ แต่เขาสามารถเดินอย่างมั่นคง โดยไม่สะดุดหินหรือหลงทาง ฉันใดก็ฉันนั้น ธรรมะช่วยให้เจ้าเดินไปในเส้นทางชีวิต",
+).strip()
+USE_CLONED_VOICE = os.getenv("USE_CLONED_VOICE", "1").strip().lower() not in {"0", "false", "no"}
 
 _piper_voice = None
 _piper_voice_path = None
@@ -36,6 +45,42 @@ _piper_voice_lock = threading.Lock()
 _edge_tts_check_lock = threading.Lock()
 _edge_tts_checked_at = 0.0
 _edge_tts_is_available = False
+
+
+def synthesize_cloned_voice_wav(text: str, language_code: str) -> bytes | None:
+    """สร้างเสียงพูดภาษาไทยจากไฟล์เสียงต้นแบบ (ref_voice.wav / download.mp3) ด้วย F5-TTS"""
+    if not USE_CLONED_VOICE or language_code != "th" or not text.strip():
+        return None
+    if not CLONED_REF_AUDIO or not os.path.exists(CLONED_REF_AUDIO):
+        return None
+    if not shutil.which("f5-tts_infer-cli"):
+        print("[TTS] ไม่พบคำสั่ง f5-tts_infer-cli (ติดตั้งด้วย pip install f5-tts)")
+        return None
+
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as out_file:
+        out_path = out_file.name
+
+    try:
+        command = [
+            "f5-tts_infer-cli",
+            "--ref_audio", CLONED_REF_AUDIO,
+            "--ref_text", CLONED_REF_TEXT,
+            "--gen_text", text,
+            "--output_file", out_path,
+        ]
+        proc = subprocess.run(command, capture_output=True, check=False)
+        if proc.returncode == 0 and wav_has_audio(out_path):
+            print(f"[TTS] Using cloned voice from {CLONED_REF_AUDIO}")
+            return Path(out_path).read_bytes()
+        if proc.stderr:
+            err = proc.stderr.decode(errors="replace").strip()
+            print(f"[TTS] F5-TTS failed: {err}")
+    except Exception as error:
+        print(f"[TTS] F5-TTS error: {error}")
+    finally:
+        if os.path.exists(out_path):
+            os.remove(out_path)
+    return None
 
 
 def _voice_studio_chunks(text: str) -> list[str]:
@@ -135,7 +180,7 @@ def _join_voice_studio_wavs(audio_segments: list[bytes]) -> bytes:
 
 
 def synthesize_voice_studio_wav(text: str, language_code: str) -> bytes | None:
-    """Use a trained Voice Studio voice for Thai when configured.
+    """Use a cloned F5-TTS voice or a trained Voice Studio voice for Thai when configured.
 
     Set VOICE_STUDIO_URL, VOICE_STUDIO_KEY, and VOICE_STUDIO_VOICE_ID.
     ROBOT_TTS_PROVIDER=auto uses it when configured; "edge" disables it and
@@ -150,6 +195,12 @@ def synthesize_voice_studio_wav(text: str, language_code: str) -> bytes | None:
         return None
     if not text.strip():
         return None
+
+    # 1. ลองใช้เสียงโคลนจากไฟล์ ref_voice.wav (download.mp3) ก่อน
+    if provider == "auto":
+        cloned_audio = synthesize_cloned_voice_wav(text, language_code)
+        if cloned_audio is not None:
+            return cloned_audio
 
     base_url = os.getenv("VOICE_STUDIO_URL", "").strip()
     api_key = os.getenv("VOICE_STUDIO_KEY", "").strip()
