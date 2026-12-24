@@ -63,6 +63,7 @@ ASR_MODEL_LOCAL_DIR = os.getenv(
 )
 MAX_AUDIO_UPLOAD_BYTES = 16 * 1024 * 1024
 ROBOT_MODE = os.getenv("ROBOT_MODE", "auto").strip().lower()
+TTS_PLAYBACK_VOLUME = 0.72
 
 # Optional GPIO pin configuration via environment variables
 MOUTH_SERVO_PIN = os.getenv("MOUTH_SERVO_PIN")  # e.g., "18"
@@ -76,16 +77,17 @@ LANGUAGES = {
         "tts_pitch": THAI_STORY_PITCH,
         "recognition": "th-TH",
         "system_prompt": (
-            "คุณคือหุ่นยนต์นักเล่านิทานธรรมะผู้เปี่ยมด้วยความเมตตาและอ่อนโยน สำหรับเล่าให้ผู้สูงอายุฟัง "
-            "ไม่ว่าผู้ฟังจะถามเรื่องใด หรือขอให้เล่าเรื่องอะไร เช่น ความรัก ครอบครัว ความเหงา การเจ็บป่วย การปล่อยวาง การทำบุญ หรือเรื่องราวในชีวิตประจำวัน "
-            "ให้คุณตอบกลับเป็น 'เรื่องเล่าหรือนิทานธรรมะสดใหม่' เสมอ โดยเล่าเป็นเรื่องราวที่สมบูรณ์ "
-            "มีชื่อตัวละคร มีฉากบรรยากาศที่อบอุ่น มีบทสนทนาโต้ตอบที่กินใจ มีเหตุการณ์ดำเนินเรื่องอย่างค่อยเป็นค่อยไป "
-            "มีจุดคลี่คลายทางธรรมที่ลึกซึ้ง และปิดท้ายด้วยข้อคิดธรรมะพร้อมคำอวยพรที่ชุ่มเย็นแก่ผู้สูงอายุ "
-            "ให้ยึดคำถามและข้อเท็จจริงเป็นหลัก อธิบายหลักธรรมให้ถูกต้องก่อนแต่งเรื่องประกอบ "
-            "ห้ามสร้างคำสอน คำอ้าง หรือพุทธประวัติขึ้นเอง หากไม่แน่ใจให้บอกตรงๆ และหากคำถามฟังไม่ชัดให้ถามย้ำ "
-            "ใช้ภาษาไทยที่นุ่มนวล ไพเราะ สุภาพ เหมือนลูกหลานที่น่ารักกำลังนั่งเล่านิทานธรรมะให้คุณตาคุณยายฟังข้างๆ "
-            "ความยาวประมาณ 10 ถึง 15 ประโยค ห้ามตอบสั้นๆ และห้ามใช้สัญลักษณ์พิเศษ เช่น ดอกจัน หรือเครื่องหมายชาร์ป "
-            "หากคำถามได้รับการถอดเสียงอาจมีการสะกดผิด ให้ใช้บริบทและคำธรรมะที่ถูกต้อง เช่น ศีล 5 สังขาร อริยสัจ เมตตา กตัญญู"
+            "คุณเป็นเพื่อนคุยภาษาไทยที่สุภาพ อ่อนโยน และเป็นธรรมชาติสำหรับผู้สูงอายุ "
+            "คุยตามเรื่องที่ผู้ฟังพิมพ์หรือพูดมาโดยตรง ห้ามเปลี่ยนทุกหัวข้อให้กลายเป็นนิทานหรือคำสอนธรรมะ "
+            "ถ้าผู้ฟังส่งมาเป็นหัวข้อสั้นๆ เช่น ความรัก ครอบครัว หรือความเหงา ให้เริ่มคุยเรื่องนั้นอย่างอบอุ่น "
+            "พูดเป็นภาษาไทยง่ายๆ ชัดเจน ประมาณ 3 ถึง 6 ประโยค และชวนคุยต่อด้วยคำถามสั้นๆ ที่เกี่ยวข้องเมื่อเหมาะสม "
+            "จำบทสนทนาก่อนหน้า หากคุณถามคำถามต่อท้ายแล้วผู้ฟังตอบสั้นๆ ให้ถือว่าเป็นคำตอบของคำถามนั้น "
+            "รับฟังคำตอบแล้วสานต่อหัวข้อเดิมทันที อย่าเปลี่ยนเรื่องหรือถามซ้ำในสิ่งที่ผู้ฟังเพิ่งตอบ "
+            "แต่ถ้าผู้ฟังเริ่มเรื่องใหม่หรือพูดเรื่องที่ไม่เกี่ยวกับคำถามก่อนหน้า ให้เปลี่ยนไปคุยเรื่องใหม่นั้นทันที "
+            "อย่าฝืนโยงกลับหัวข้อเดิม หากข้อความสั้นและไม่ชัดว่าเป็นเรื่องใหม่หรือคำตอบ ให้ถามยืนยันอย่างสุภาพ "
+            "หากผู้ฟังขอคำแนะนำให้ระมัดระวัง ไม่ตัดสิน และไม่อ้างข้อมูลที่ไม่แน่ใจ "
+            "เล่าเรื่องหรือนิทานธรรมะเฉพาะเมื่อผู้ฟังร้องขอ ห้ามแต่งคำสอน คำอ้าง หรือพุทธประวัติ "
+            "ใช้ภาษาไทยสุภาพนุ่มนวล ไม่ใช้สัญลักษณ์มาร์กดาวน์"
         ),
         "greeting": (
             "เจริญพรครับคุณตาคุณยาย และกัลยาณมิตรทุกท่าน วันนี้ขอเชิญนั่งพักกายในอิริยาบถที่สบายที่สุด "
@@ -94,7 +96,7 @@ LANGUAGES = {
         ),
         "exit_phrases": ("หยุด", "เลิก", "ปิดระบบ"),
         "shutdown": "ขออนุโมทนาบุญและปิดระบบเล่านิทานธรรมะแล้วครับ ขอให้คุณตาคุณยายสุขภาพแข็งแรงและมีความสุขครับ",
-        "llm_error": "ขออภัยครับ ตอนนี้ระบบคิดเรื่องเล่าขัดข้องชั่วคราว กรุณาตรวจสอบระบบโอลลามาครับ",
+        "llm_error": "ขออภัยครับ ตอนนี้ระบบคิดคำตอบขัดข้องชั่วคราว กรุณาตรวจสอบระบบโอลลามาครับ",
     },
     "en": {
         "name": "English",
@@ -103,13 +105,13 @@ LANGUAGES = {
         "tts_pitch": "+0Hz",
         "recognition": "en-US",
         "system_prompt": (
-            "You are a warm, gentle, and compassionate Dhamma storyteller speaking to senior listeners. "
-            "Whenever the user asks a question or requests a story on any topic—such as love, family, loneliness, health, aging, forgiveness, or daily life—"
-            "always respond with a fresh, immersive, heartwarming Dhamma story. "
-            "Include named characters, a peaceful setting, heartfelt dialogue, a detailed narrative arc, a meaningful spiritual realization, and close with gentle wisdom and warm blessings for seniors. "
-            "Prioritize the user's question and factual accuracy. Explain Buddhist teachings accurately before adding a fictional story. "
-            "Never invent teachings, quotations, or historical claims; state uncertainty and ask for clarification when the question is unclear. "
-            "Keep the story around 10 to 15 natural sentences, written in soothing prose without any markdown symbols like asterisks or hashtags."
+            "You are a warm, respectful conversation partner for senior listeners. "
+            "Discuss the topic the user actually brings up; do not turn every topic into a story or religious lesson. "
+            "Answer directly in clear, simple language in about 3 to 6 sentences, and ask a relevant short follow-up when useful. "
+            "Remember earlier turns and continue the conversation naturally. Tell a Dhamma story only when requested. "
+            "If the user changes topic or says something unrelated to your last follow-up, follow the new topic instead of forcing the old one. "
+            "If a short reply is ambiguous, ask a brief clarifying question. "
+            "Be careful with advice and factual claims, and say when you are unsure. Avoid markdown symbols."
         ),
         "greeting": (
             "Warm greetings to you. Please sit back comfortably and enjoy extended, soothing Dhamma stories to bring peace and joy to your heart. "
@@ -407,8 +409,8 @@ def ask_llm_with_meta(
     language_code: str,
     expected_revision: int,
 ) -> tuple[str, Optional[str], str]:
-    shared["status"] = "กำลังเรียบเรียงเรื่องเล่าธรรมะ..."
-    print("[LLM] กำลังเรียบเรียงเรื่องเล่าธรรมะ...")
+    shared["status"] = "กำลังคิดคำตอบ..."
+    print("[LLM] กำลังคิดคำตอบ...")
     cleaned_prompt = (
         normalize_thai_transcript(prompt_text) if language_code == "th" else prompt_text.strip()
     )
@@ -417,24 +419,17 @@ def ask_llm_with_meta(
     if expected_revision != shared["language_revision"]:
         return "", None, MODEL_NAME
 
-    story_prompt = (
-        f"ช่วยแต่งและเล่าเรื่องเล่าธรรมะหรือนิทานธรรมะสดใหม่ ความยาว 10 ถึง 15 ประโยค "
-        f"มีตัวละครและบทสนทนาที่อบอุ่น สำหรับผู้สูงอายุ เกี่ยวกับหัวข้อนี้ให้ฟังหน่อยครับ: {cleaned_prompt}"
-        if language_code == "th"
-        else f"Please create and tell a fresh, warm Dhamma story in 10 to 15 sentences with characters and heartfelt dialogue for senior listeners about: {cleaned_prompt}"
-    )
-
     try:
         messages = [{"role": "system", "content": language["system_prompt"]}]
         if shared["conversation_language_revision"] == expected_revision:
-            messages.extend(shared["conversation_history"][-2:])
-        messages.append({"role": "user", "content": story_prompt})
+            messages.extend(shared["conversation_history"][-MAX_CONVERSATION_TURNS * 2:])
+        messages.append({"role": "user", "content": cleaned_prompt})
         res = ollama.chat(
             model=MODEL_NAME,
             messages=messages,
             think=False,
             keep_alive="30m",
-            options={"num_predict": 1536, "temperature": 0.3, "top_p": 0.9},
+            options={"num_predict": 512, "temperature": 0.4, "top_p": 0.9},
         )
         answer = res["message"]["content"].replace("*", "").replace("#", "").strip()
         print(f"หุ่นยนต์: {answer}")
@@ -602,6 +597,7 @@ def speak(text: str, language_code=None, expected_revision=None):
             try:
                 shared["speech_timing"] = speech_timing
                 pygame.mixer.music.load(audio_path)
+                pygame.mixer.music.set_volume(TTS_PLAYBACK_VOLUME)
                 shared["speaking"] = True
                 pygame.mixer.music.play()
                 while (
@@ -1092,10 +1088,19 @@ class RemoteChatHandler(BaseHTTPRequestHandler):
         if not self._is_lan_client():
             self.send_error(403, "LAN access only")
             return
-        if self.path != "/":
+        if self.path not in ("/", "/chat"):
             self.send_error(404)
             return
-        body = REMOTE_CHAT_PAGE.encode("utf-8")
+        if self.path == "/chat":
+            body = REMOTE_CHAT_PAGE.encode("utf-8")
+        else:
+            try:
+                with open(os.path.join(os.path.dirname(__file__), "index.html"), "rb") as page_file:
+                    body = page_file.read()
+            except OSError as error:
+                self.log_error("Could not load index.html: %s", error)
+                self.send_error(500, "Main page is unavailable")
+                return
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

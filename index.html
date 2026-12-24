@@ -1,0 +1,1308 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>วิถีแห่งธรรมะ — พื้นที่พักใจในแบบ Modern Zen</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@300;400;600&family=Sarabun:wght@300;400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    /* =========================================
+       1. ตัวแปรสีและธีม (Warm Earth / Zen Palette)
+       ========================================= */
+    :root {
+      --bg-primary: #f7f4ef;
+      --bg-secondary: #efeae0;
+      --surface: #ffffffcc;
+      --surface-solid: #fcfaf7;
+      --text-primary: #2d2926;
+      --text-secondary: #686058;
+      --accent: #b89054;
+      --accent-soft: #d9be90;
+      --accent-glow: rgba(184, 144, 84, 0.25);
+      --border: rgba(45, 41, 38, 0.1);
+      --face-stroke: #3d352e;
+      --face-fill: #fdfbf7;
+      --shadow: 0 20px 50px rgba(45, 41, 38, 0.06);
+      --transition: 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    [data-theme="dark"] {
+      --bg-primary: #141312;
+      --bg-secondary: #1c1a18;
+      --surface: #22201dcc;
+      --surface-solid: #22201d;
+      --text-primary: #ece7df;
+      --text-secondary: #a89f94;
+      --accent: #d4b072;
+      --accent-soft: #8f7446;
+      --accent-glow: rgba(212, 176, 114, 0.22);
+      --border: rgba(236, 231, 223, 0.12);
+      --face-stroke: #dfd6c7;
+      --face-fill: #1b1917;
+      --shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: 'Sarabun', sans-serif;
+      background: radial-gradient(circle at 50% 18%, var(--bg-secondary) 0%, var(--bg-primary) 65%);
+      color: var(--text-primary);
+      line-height: 1.75;
+      min-height: 100vh;
+      transition: background var(--transition), color var(--transition);
+      overflow-x: hidden;
+    }
+
+    h1, h2, h3, .serif {
+      font-family: 'Noto Serif Thai', serif;
+      font-weight: 400;
+    }
+
+    /* =========================================
+       2. Navigation Bar
+       ========================================= */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      background: color-mix(in srgb, var(--bg-primary) 78%, transparent);
+      border-bottom: 1px solid var(--border);
+      transition: background var(--transition), border-color var(--transition);
+    }
+
+    .nav-container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 1rem 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      text-decoration: none;
+      color: var(--text-primary);
+      font-family: 'Noto Serif Thai', serif;
+      font-size: 1.2rem;
+      letter-spacing: 0.04em;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 1.25rem;
+      list-style: none;
+      margin-right: 0.5rem;
+    }
+
+    .nav-links a {
+      text-decoration: none;
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+      transition: color 0.25s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--accent);
+    }
+
+    .icon-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.42rem 0.85rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-primary);
+      font-family: 'Sarabun', sans-serif;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all 0.25s ease;
+      white-space: nowrap;
+    }
+
+    .icon-pill-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .icon-pill-btn.muted {
+      opacity: 0.55;
+    }
+
+    /* =========================================
+       3. Hero Section + Interactive Talking Face
+       ========================================= */
+    .hero {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 3.5rem 1.5rem 4.5rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .eyebrow {
+      font-size: 0.85rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 1rem;
+    }
+
+    .face-stage {
+      position: relative;
+      width: min(340px, 82vw);
+      height: min(340px, 82vw);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0.5rem 0 2rem;
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .aura {
+      position: absolute;
+      inset: 14%;
+      border-radius: 50%;
+      background: radial-gradient(circle, var(--accent-glow) 0%, transparent 72%);
+      animation: auraPulse 6s ease-in-out infinite;
+      pointer-events: none;
+      transition: transform 0.4s ease;
+    }
+
+    /* ขยายออร่าเบาๆ ตอนหุ่นกำลังพูด */
+    .face-stage.speaking .aura {
+      animation: auraSpeak 1.1s ease-in-out infinite;
+    }
+
+    .halo-ring {
+      position: absolute;
+      inset: 4%;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      pointer-events: none;
+      transition: border-color var(--transition);
+    }
+
+    .face-stage.speaking .halo-ring {
+      border-color: var(--accent-soft);
+    }
+
+    .ripple {
+      position: absolute;
+      inset: 22%;
+      border-radius: 50%;
+      border: 1.5px solid var(--accent);
+      opacity: 0;
+      pointer-events: none;
+      animation: rippleOut 1.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes auraPulse {
+      0%, 100% { transform: scale(1); opacity: 0.7; }
+      50% { transform: scale(1.09); opacity: 1; }
+    }
+
+    @keyframes auraSpeak {
+      0%, 100% { transform: scale(1.04); opacity: 0.85; }
+      50% { transform: scale(1.18); opacity: 1; }
+    }
+
+    @keyframes rippleOut {
+      0% { transform: scale(0.75); opacity: 0.75; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
+
+    .zen-face-svg {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      filter: drop-shadow(0 14px 28px rgba(45, 41, 38, 0.08));
+    }
+
+    .face-stroke {
+      stroke: var(--face-stroke);
+      transition: stroke var(--transition), fill var(--transition);
+    }
+
+    .face-base {
+      fill: var(--face-fill);
+      stroke: var(--face-stroke);
+      transition: stroke var(--transition), fill var(--transition);
+    }
+
+    .accent-fill {
+      fill: var(--accent);
+      transition: fill var(--transition);
+    }
+
+    /* แอนิเมชันปากขยับตอนพูด */
+    #mouthIdle {
+      transition: opacity 0.2s ease;
+    }
+
+    #mouthTalking {
+      opacity: 0;
+      transform-origin: 150px 199px;
+      transition: opacity 0.2s ease;
+    }
+
+    .face-stage.speaking #mouthIdle {
+      opacity: 0;
+    }
+
+    .face-stage.speaking #mouthTalking {
+      opacity: 1;
+      animation: mouthMove 0.34s ease-in-out infinite alternate;
+    }
+
+    @keyframes mouthMove {
+      0% { transform: scaleY(0.35) scaleX(0.92); }
+      50% { transform: scaleY(1.05) scaleX(1); }
+      100% { transform: scaleY(0.6) scaleX(0.96); }
+    }
+
+    .speaking-badge {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%) translateY(6px);
+      background: var(--surface-solid);
+      border: 1px solid var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.78rem;
+      padding: 0.22rem 0.75rem;
+      border-radius: 999px;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      white-space: nowrap;
+      z-index: 5;
+    }
+
+    .face-stage.speaking .speaking-badge {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .hint-text {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      margin-bottom: 1.5rem;
+      opacity: 0.85;
+    }
+
+    .hero h1 {
+      font-size: clamp(2rem, 4.8vw, 3.25rem);
+      line-height: 1.3;
+      max-width: 720px;
+      margin-bottom: 1.1rem;
+      letter-spacing: -0.01em;
+    }
+
+    .hero-quote-box {
+      max-width: 620px;
+      min-height: 92px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 2rem;
+    }
+
+    .quote-text {
+      font-family: 'Noto Serif Thai', serif;
+      font-size: 1.15rem;
+      color: var(--text-primary);
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+
+    .quote-author {
+      margin-top: 0.4rem;
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+      transition: opacity 0.35s ease;
+    }
+
+    .quote-fade {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.75rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      padding: 0.72rem 1.4rem;
+      border-radius: 999px;
+      font-family: 'Sarabun', sans-serif;
+      font-size: 0.95rem;
+      font-weight: 500;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.25s ease;
+    }
+
+    .btn-primary {
+      background: var(--text-primary);
+      color: var(--bg-primary);
+    }
+
+    .btn-primary:hover {
+      background: var(--accent);
+      color: #fff;
+      transform: translateY(-2px);
+    }
+
+    .btn-outline {
+      background: transparent;
+      border-color: var(--border);
+      color: var(--text-primary);
+    }
+
+    .btn-outline:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      transform: translateY(-2px);
+    }
+
+    .conversation-panel {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 1.25rem;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    .conversation-form { display: grid; gap: 0.75rem; }
+    .conversation-form label { color: var(--text-secondary); }
+    .conversation-form textarea {
+      width: 100%;
+      min-height: 96px;
+      resize: vertical;
+      padding: 0.85rem 1rem;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface-solid);
+      color: var(--text-primary);
+      font: inherit;
+    }
+    .conversation-form textarea:focus { outline: 2px solid var(--accent-soft); outline-offset: 2px; }
+    .conversation-log { display: grid; gap: 0.85rem; margin-top: 1.25rem; }
+    .conversation-message { padding: 0.9rem 1rem; border-radius: 14px; line-height: 1.8; white-space: pre-wrap; }
+    .conversation-message.user { background: var(--bg-secondary); }
+    .conversation-message.robot { background: var(--accent-glow); }
+    .conversation-status { margin-top: 0.8rem; color: var(--text-secondary); font-size: 0.9rem; }
+    .conversation-form button:disabled { opacity: 0.6; cursor: wait; }
+
+    /* =========================================
+       4. Sections & Cards
+       ========================================= */
+    section {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 4.5rem 1.5rem;
+    }
+
+    .section-header {
+      text-align: center;
+      max-width: 600px;
+      margin: 0 auto 3rem;
+    }
+
+    .section-header h2 {
+      font-size: clamp(1.6rem, 3.2vw, 2.25rem);
+      margin-bottom: 0.6rem;
+    }
+
+    .section-header p {
+      color: var(--text-secondary);
+      font-size: 1rem;
+    }
+
+    .breathing-card {
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      padding: 3rem 1.5rem;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      max-width: 640px;
+      margin: 0 auto;
+      transition: background var(--transition), border-color var(--transition);
+    }
+
+    .breath-visual {
+      position: relative;
+      width: 210px;
+      height: 210px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 1.5rem 0 2rem;
+    }
+
+    .breath-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+    }
+
+    .breath-circle {
+      width: 110px;
+      height: 110px;
+      border-radius: 50%;
+      background: radial-gradient(circle, var(--accent-soft) 0%, var(--accent) 100%);
+      opacity: 0.85;
+      box-shadow: 0 0 40px var(--accent-glow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform: scale(1);
+      transition: transform 4s ease-in-out;
+    }
+
+    .breath-circle.inhale,
+    .breath-circle.hold {
+      transform: scale(1.65);
+    }
+
+    .breath-circle.exhale {
+      transform: scale(1);
+    }
+
+    .breath-label {
+      position: relative;
+      z-index: 2;
+      font-family: 'Noto Serif Thai', serif;
+      font-size: 1.25rem;
+      color: #fff;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+      pointer-events: none;
+    }
+
+    .breath-instruction {
+      color: var(--text-secondary);
+      margin-bottom: 1.5rem;
+      min-height: 28px;
+    }
+
+    .breath-timer {
+      font-size: 0.9rem;
+      color: var(--accent);
+      margin-bottom: 1.25rem;
+      letter-spacing: 0.08em;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.5rem;
+    }
+
+    .card {
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 2rem 1.75rem;
+      box-shadow: var(--shadow);
+      transition: transform 0.3s ease, border-color 0.3s ease, background var(--transition);
+    }
+
+    .card:hover {
+      transform: translateY(-6px);
+      border-color: var(--accent);
+    }
+
+    .card-num {
+      font-family: 'Noto Serif Thai', serif;
+      font-size: 0.9rem;
+      color: var(--accent);
+      margin-bottom: 0.9rem;
+      display: block;
+    }
+
+    .card h3 {
+      font-size: 1.3rem;
+      margin-bottom: 0.65rem;
+    }
+
+    .card p {
+      color: var(--text-secondary);
+      font-size: 0.96rem;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 2.5rem 1.5rem;
+      text-align: center;
+      color: var(--text-secondary);
+      font-size: 0.9rem;
+    }
+
+    @media (max-width: 720px) {
+      .nav-links {
+        display: none;
+      }
+      .hero {
+        padding-top: 2rem;
+      }
+      .icon-pill-btn .label-text {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Header / Navigation -->
+  <header>
+    <div class="nav-container">
+      <a href="#" class="brand">
+        <span class="brand-dot"></span>
+        <span>วิถีแห่งธรรมะ</span>
+      </a>
+      <div class="nav-actions">
+        <ul class="nav-links">
+          <li><a href="#breathing">ฝึกหายใจ</a></li>
+          <li><a href="#topics">หัวข้อธรรม</a></li>
+        </ul>
+        <button class="icon-pill-btn" id="voiceToggle" aria-label="เปิดหรือปิดเสียงพูด" title="เปิดหรือปิดเสียงพูด">
+          <span id="voiceIcon">🗣️</span>
+          <span class="label-text" id="voiceText">เสียงพูด</span>
+        </button>
+        <button class="icon-pill-btn" id="soundToggle" aria-label="เปิดหรือปิดเสียงกระดิ่ง" title="เปิดหรือปิดเสียงกระดิ่ง">
+          <span id="soundIcon">🔔</span>
+          <span class="label-text" id="soundText">กระดิ่ง</span>
+        </button>
+        <button class="icon-pill-btn" id="themeToggle" aria-label="สลับโหมดสี" title="สลับโหมดสี">
+          <span id="themeIcon">☾</span>
+          <span class="label-text" id="themeText">โหมดสงัด</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero Section with Cursor-Tracking Talking Statue Face -->
+  <main>
+    <section class="hero">
+      <div class="face-stage" id="faceStage" title="คลิกเพื่อตีกระดิ่ง รับฟังข้อคิดธรรม">
+        <div class="aura"></div>
+        <div class="halo-ring"></div>
+
+        <svg class="zen-face-svg" viewBox="0 0 300 300" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M82 300C86 275 101 256 124 246L150 268L176 246C199 256 214 275 218 300Z" fill="var(--accent)" stroke="var(--face-stroke)" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M124 250C137 264 143 281 143 300M176 250C163 264 157 281 157 300" stroke="var(--accent-soft)" stroke-width="2" stroke-linecap="round"/>
+          <path d="M128 66C128 53 137.85 44 150 44C162.15 44 172 53 172 66" class="face-base" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M86 134C72 136 69 156 71 178C72.5 191 92 202 114 200" class="face-base" stroke-width="2" stroke-linecap="round"/>
+          <path d="M214 134C228 136 231 156 229 178C227.5 191 208 202 186 200" class="face-base" stroke-width="2" stroke-linecap="round"/>
+          <path d="M86 132C86 88 114 64 150 64C186 64 214 88 214 132C214 188 188 238 150 242C112 238 86 188 86 132Z" class="face-base" stroke-width="2.4"/>
+          <circle cx="150" cy="106" r="3.2" class="accent-fill"/>
+          <path d="M104 128C114 119 128 118 140 125" class="face-stroke" stroke-width="2" stroke-linecap="round"/>
+          <path d="M196 128C186 119 172 118 160 125" class="face-stroke" stroke-width="2" stroke-linecap="round"/>
+
+          <g id="leftEyeGroup">
+            <path d="M106 146C115 137 131 137 139 146C131 153 115 153 106 146Z" class="face-base" stroke-width="1.8"/>
+            <g id="leftPupil" transform="translate(0, 0)">
+              <circle cx="122.5" cy="145" r="4.8" class="face-stroke" style="fill: var(--face-stroke);"/>
+              <circle cx="124" cy="143.5" r="1.2" fill="#ffffff"/>
+            </g>
+          </g>
+
+          <g id="rightEyeGroup">
+            <path d="M161 146C169 137 185 137 194 146C185 153 169 153 161 146Z" class="face-base" stroke-width="1.8"/>
+            <g id="rightPupil" transform="translate(0, 0)">
+              <circle cx="177.5" cy="145" r="4.8" class="face-stroke" style="fill: var(--face-stroke);"/>
+              <circle cx="179" cy="143.5" r="1.2" fill="#ffffff"/>
+            </g>
+          </g>
+
+          <path d="M150 132V172C150 177 146 180 142 180" class="face-stroke" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/>
+
+          <!-- ปากตอนยิ้มสงบ -->
+          <path id="mouthIdle" d="M132 198C142 206 158 206 168 198" class="face-stroke" stroke-width="2" stroke-linecap="round"/>
+          <!-- ปากตอนขยับพูด -->
+          <ellipse id="mouthTalking" cx="150" cy="199" rx="11" ry="6.5" class="face-stroke" style="fill: var(--accent-soft); opacity: 0;" stroke-width="1.8"/>
+
+          <path d="M126 238V262" class="face-stroke" stroke-width="2" stroke-linecap="round" opacity="0.65"/>
+          <path d="M174 238V262" class="face-stroke" stroke-width="2" stroke-linecap="round" opacity="0.65"/>
+        </svg>
+
+        <div class="speaking-badge">กำลังเอ่ยข้อคิด...</div>
+      </div>
+
+      <p class="hint-text">เลื่อนเมาส์เพื่อสบตา | คลิกที่ใบหน้าเพื่อตีกระดิ่งและฟังข้อคิดธรรม</p>
+
+      <h1>จงอยู่กับปัจจุบันขณะ<br/>อย่างรู้ตัวและอ่อนโยน</h1>
+
+      <div class="hero-quote-box">
+        <p class="quote-text" id="quoteText">“จิตที่ฝึกดีแล้ว ย่อมนำสุขมาให้”</p>
+        <span class="quote-author" id="quoteAuthor">— พุทธศาสนสุภาษิต</span>
+      </div>
+
+      <div class="btn-group">
+        <button class="btn btn-primary" id="newQuoteBtn">สุ่มข้อคิดและให้พูด</button>
+        <button class="btn btn-outline" id="replayQuoteBtn">🔊 ฟังซ้ำ</button>
+        <a href="#breathing" class="btn btn-outline">ฝึกหายใจ “พุท-โธ”</a>
+      </div>
+    </section>
+
+    <section id="conversation">
+      <div class="section-header">
+        <h2>คุยกับหุ่น</h2>
+        <p>พิมพ์ถามหรือเล่าเรื่องที่อยากคุย หุ่นจะตอบเป็นภาษาไทยและพูดคำตอบให้ฟัง</p>
+      </div>
+      <div class="conversation-panel">
+        <form class="conversation-form" id="conversationForm">
+          <label for="conversationInput">อยากคุยเรื่องอะไรครับ</label>
+          <textarea id="conversationInput" maxlength="1000" placeholder="เช่น วันนี้รู้สึกเหงา อยากฟังคำปลอบใจ" required></textarea>
+          <div class="btn-group">
+            <button class="btn btn-outline" id="conversationVoice" type="button">🎙️ พูดถามหุ่น</button>
+            <button class="btn btn-primary" id="conversationSend" type="submit">ส่งข้อความให้หุ่น</button>
+          </div>
+        </form>
+        <p class="conversation-status" id="conversationStatus" role="status" aria-live="polite">พร้อมคุยครับ</p>
+        <div class="conversation-log" id="conversationLog" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- Breathing Exercise Widget -->
+    <section id="breathing">
+      <div class="section-header">
+        <h2>พักใจไปกับลมหายใจ</h2>
+        <p>ฝึกจังหวะ 4-4-4 เพื่อดึงสติกลับมาอยู่กับร่างกายและความเงียบภายใน</p>
+      </div>
+
+      <div class="breathing-card">
+        <div class="breath-timer" id="breathPhase">พร้อมเมื่อไหร่ก็กดเริ่ม</div>
+
+        <div class="breath-visual">
+          <div class="breath-ring"></div>
+          <div class="breath-circle" id="breathCircle">
+            <span class="breath-label" id="breathLabel">สงบ</span>
+          </div>
+        </div>
+
+        <p class="breath-instruction" id="breathInstruction">
+          นั่งตัวตรง ผ่อนคลายหัวไหล่ แล้วหายใจตามวงกลมแสงและเสียงกระดิ่ง
+        </p>
+
+        <div class="btn-group">
+          <button class="btn btn-primary" id="breathToggleBtn">เริ่มฝึกหายใจ</button>
+          <button class="btn btn-outline" id="manualBellBtn">🔔 ตีกระดิ่งเรียกสติ</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dhamma Topics Section -->
+    <section id="topics">
+      <div class="section-header">
+        <h2>บทเรียนแห่งความเรียบง่าย</h2>
+        <p>หลักธรรมร่วมสมัยที่นำไปประยุกต์ใช้กับชีวิตประจำวันได้จริง</p>
+      </div>
+
+      <div class="grid-3">
+        <article class="card">
+          <span class="card-num">01</span>
+          <h3>สติในชีวิตประจำวัน</h3>
+          <p>
+            ไม่ต้องรอให้เข้าวัดก็ฝึกใจได้ แค่รู้ตัวเวลากิน เดิน พิมพ์งาน หรือรับฟังผู้อื่นอย่างตั้งใจ จิตก็กลับมามีที่พึ่งแล้ว
+          </p>
+        </article>
+
+        <article class="card">
+          <span class="card-num">02</span>
+          <h3>ศิลปะแห่งการปล่อยวาง</h3>
+          <p>
+            ทุกสิ่งล้วนเกิดขึ้น ตั้งอยู่ และดับไป การยอมรับความไม่เที่ยงไม่ได้แปลว่ายอมแพ้ แต่คือการไม่เพิ่มความทุกข์ให้ตัวเอง
+          </p>
+        </article>
+
+        <article class="card">
+          <span class="card-num">03</span>
+          <h3>เมตตาต่อตนเอง</h3>
+          <p>
+            ก่อนจะมอบความปรารถนาดีให้ใคร ลองใจดีกับตัวเองในวันที่เหนื่อยล้า ยอมรับความผิดพลาด แล้วค่อยๆ ก้าวต่ออย่างเข้าใจ
+          </p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>วิถีแห่งธรรมะ · ออกแบบเพื่อความสงบและเรียบง่าย</p>
+  </footer>
+
+  <script>
+    /* =========================================
+       0. ระบบเสียงกระดิ่งสมาธิ (Web Audio API)
+       ========================================= */
+    let audioCtx = null;
+    let isSoundEnabled = true;
+
+    const soundToggle = document.getElementById('soundToggle');
+    const soundIcon = document.getElementById('soundIcon');
+    const soundText = document.getElementById('soundText');
+
+    function initAudio() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContext();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function playZenBell(baseFreq = 432, duration = 4.2) {
+      if (!isSoundEnabled) return;
+      initAudio();
+
+      const now = audioCtx.currentTime;
+      const masterGain = audioCtx.createGain();
+      masterGain.gain.setValueAtTime(0.001, now);
+      masterGain.gain.exponentialRampToValueAtTime(0.28, now + 0.04);
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      masterGain.connect(audioCtx.destination);
+
+      const harmonics = [
+        { ratio: 1, volume: 0.65, decay: duration },
+        { ratio: 2.756, volume: 0.25, decay: duration * 0.65 },
+        { ratio: 5.404, volume: 0.12, decay: duration * 0.4 },
+        { ratio: 8.933, volume: 0.05, decay: duration * 0.25 }
+      ];
+
+      harmonics.forEach((h) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(baseFreq * h.ratio, now);
+
+        gain.gain.setValueAtTime(h.volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + h.decay);
+
+        osc.connect(gain);
+        gain.connect(masterGain);
+
+        osc.start(now);
+        osc.stop(now + duration);
+      });
+    }
+
+    soundToggle.addEventListener('click', () => {
+      isSoundEnabled = !isSoundEnabled;
+      if (isSoundEnabled) {
+        soundIcon.textContent = '🔔';
+        soundText.textContent = 'กระดิ่ง';
+        soundToggle.classList.remove('muted');
+        playZenBell(528, 2.2);
+      } else {
+        soundIcon.textContent = '🔕';
+        soundText.textContent = 'ปิดกระดิ่ง';
+        soundToggle.classList.add('muted');
+      }
+    });
+
+    /* =========================================
+       1. ระบบเสียงพูด + แอนิเมชันปากขยับ
+       ========================================= */
+    const faceStage = document.getElementById('faceStage');
+    const voiceToggle = document.getElementById('voiceToggle');
+    const voiceIcon = document.getElementById('voiceIcon');
+    const voiceText = document.getElementById('voiceText');
+
+    let isVoiceEnabled = true;
+    let availableVoices = window.speechSynthesis?.getVoices() ?? [];
+
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener('voiceschanged', () => {
+        availableVoices = window.speechSynthesis.getVoices();
+      });
+    }
+
+    function getThaiVoice() {
+      const thaiVoices = availableVoices.filter((voice) =>
+        voice.lang && /^th(?:-|$)/i.test(voice.lang)
+      );
+
+      // Prefer standard Thai voices, then Google/Microsoft Thai voices when available.
+      return thaiVoices.find((voice) => /^th-TH$/i.test(voice.lang) && /google|microsoft/i.test(voice.name))
+        || thaiVoices.find((voice) => /^th-TH$/i.test(voice.lang))
+        || thaiVoices[0]
+        || null;
+    }
+
+    function speakText(text) {
+      if (!isVoiceEnabled || !('speechSynthesis' in window)) return;
+
+      // Send the full sentence as one utterance so the browser can keep its natural flow.
+      const cleanText = text.replace(/[“”"]/g, '').trim();
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      utterance.lang = 'th-TH';
+      utterance.rate = 0.62; // ช้าลงอีกสำหรับประโยคยาวและผู้สูงอายุ
+      utterance.pitch = 1;
+      utterance.volume = 0.9;
+
+      availableVoices = window.speechSynthesis.getVoices();
+      const thaiVoice = getThaiVoice();
+      if (thaiVoice) utterance.voice = thaiVoice;
+
+      utterance.onstart = () => faceStage.classList.add('speaking');
+      utterance.onend = () => faceStage.classList.remove('speaking');
+      utterance.onerror = () => faceStage.classList.remove('speaking');
+
+      // Cancel only when the user explicitly starts another line.
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+    }
+
+    voiceToggle.addEventListener('click', () => {
+      isVoiceEnabled = !isVoiceEnabled;
+      if (isVoiceEnabled) {
+        voiceIcon.textContent = '🗣️';
+        voiceText.textContent = 'เสียงพูด';
+        voiceToggle.classList.remove('muted');
+      } else {
+        voiceIcon.textContent = '🔇';
+        voiceText.textContent = 'ปิดพูด';
+        voiceToggle.classList.add('muted');
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
+        faceStage.classList.remove('speaking');
+      }
+    });
+
+    /* =========================================
+       2. ระบบดวงตามองตามเมาส์แบบนุ่มนวล (Lerp)
+       ========================================= */
+    const leftPupil = document.getElementById('leftPupil');
+    const rightPupil = document.getElementById('rightPupil');
+
+    let targetX = 0;
+    let targetY = 0;
+    let currentX = 0;
+    let currentY = 0;
+
+    const MAX_MOVE_X = 6.2;
+    const MAX_MOVE_Y = 3.2;
+
+    function updateTargetFromPointer(clientX, clientY) {
+      const rect = faceStage.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+
+      const dx = clientX - centerX;
+      const dy = clientY - centerY;
+      const maxDist = Math.max(window.innerWidth, window.innerHeight) * 0.45;
+
+      const normX = Math.max(-1, Math.min(1, dx / maxDist));
+      const normY = Math.max(-1, Math.min(1, dy / maxDist));
+
+      targetX = normX * MAX_MOVE_X;
+      targetY = normY * MAX_MOVE_Y;
+    }
+
+    window.addEventListener('mousemove', (e) => {
+      updateTargetFromPointer(e.clientX, e.clientY);
+    });
+
+    window.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 0) {
+        updateTargetFromPointer(e.touches[0].clientX, e.touches[0].clientY);
+      }
+    }, { passive: true });
+
+    document.addEventListener('mouseleave', () => {
+      targetX = 0;
+      targetY = 0;
+    });
+
+    function animateEyes() {
+      currentX += (targetX - currentX) * 0.08;
+      currentY += (targetY - currentY) * 0.08;
+
+      const transformValue = `translate(${currentX.toFixed(2)}, ${currentY.toFixed(2)})`;
+      leftPupil.setAttribute('transform', transformValue);
+      rightPupil.setAttribute('transform', transformValue);
+
+      requestAnimationFrame(animateEyes);
+    }
+    animateEyes();
+
+    const conversationForm = document.getElementById('conversationForm');
+    const conversationInput = document.getElementById('conversationInput');
+    const conversationSend = document.getElementById('conversationSend');
+    const conversationVoice = document.getElementById('conversationVoice');
+    const conversationStatus = document.getElementById('conversationStatus');
+    const conversationLog = document.getElementById('conversationLog');
+    let conversationRecorder = null;
+    let conversationStream = null;
+    let conversationChunks = [];
+    let conversationRecordTimer = null;
+
+    function addConversationMessage(role, text) {
+      const message = document.createElement('p');
+      message.className = `conversation-message ${role}`;
+      message.textContent = text;
+      conversationLog.appendChild(message);
+      message.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return message;
+    }
+
+    async function submitConversationQuestion(question) {
+      question = question.trim();
+      if (!question || conversationSend.disabled) return;
+      conversationLog.replaceChildren();
+      const answerMessage = addConversationMessage('robot', 'หุ่นกำลังคิดคำตอบ...');
+      conversationInput.value = '';
+      conversationSend.disabled = true;
+      conversationVoice.disabled = true;
+      conversationStatus.textContent = 'หุ่นกำลังคิดคำตอบ โปรดรอสักครู่...';
+      try {
+        const response = await fetch('/ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'ส่งคำถามไม่สำเร็จ');
+        answerMessage.textContent = `หุ่น: ${result.message}`;
+        conversationStatus.textContent = 'หุ่นตอบแล้ว พิมพ์คุยต่อได้เลยครับ';
+      } catch (error) {
+        if (error instanceof TypeError) {
+          answerMessage.remove();
+          conversationInput.value = question;
+          conversationStatus.textContent = 'ยังส่งคำถามไม่ถึงหุ่นครับ เปิดเซิร์ฟเวอร์ด้วยคำสั่ง python talking_robot_lab.py แล้วเข้าเว็บที่ http://localhost:8765/ จากนั้นลองส่งอีกครั้ง';
+        } else {
+          answerMessage.textContent = `หุ่น: ${error.message}`;
+          conversationStatus.textContent = error.message;
+        }
+      } finally {
+        conversationSend.disabled = false;
+        conversationVoice.disabled = false;
+        conversationInput.focus();
+      }
+    }
+
+    async function sendConversationAudio(audio) {
+      conversationSend.disabled = true;
+      conversationVoice.disabled = true;
+      conversationStatus.textContent = 'กำลังฟังและถอดเสียงคำถาม...';
+      try {
+        const response = await fetch('/transcribe', {
+          method: 'POST',
+          headers: {
+            'Content-Type': audio.type || 'audio/webm',
+            'X-Speech-Language': 'th'
+          },
+          body: audio
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'ถอดเสียงไม่สำเร็จ');
+        conversationStatus.textContent = `ได้ยินว่า: ${result.text}`;
+        conversationSend.disabled = false;
+        conversationVoice.disabled = false;
+        await submitConversationQuestion(result.text);
+      } catch (error) {
+        conversationStatus.textContent = error instanceof TypeError
+          ? 'เชื่อมต่อเซิร์ฟเวอร์ถอดเสียงไม่ได้ ตรวจว่าเซิร์ฟเวอร์หุ่นยนต์ยังทำงานอยู่ครับ'
+          : error.message;
+        conversationSend.disabled = false;
+        conversationVoice.disabled = false;
+      }
+    }
+
+    async function startConversationRecording() {
+      if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+        conversationStatus.textContent = 'เบราว์เซอร์นี้ใช้ไมโครโฟนไม่ได้ กรุณาเปิดผ่าน localhost หรือ HTTPS';
+        return;
+      }
+      try {
+        conversationStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mimeType = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4']
+          .find((type) => MediaRecorder.isTypeSupported(type));
+        conversationRecorder = mimeType
+          ? new MediaRecorder(conversationStream, { mimeType })
+          : new MediaRecorder(conversationStream);
+        conversationChunks = [];
+        conversationRecorder.ondataavailable = (event) => {
+          if (event.data.size > 0) conversationChunks.push(event.data);
+        };
+        conversationRecorder.onstop = () => {
+          window.clearTimeout(conversationRecordTimer);
+          conversationRecordTimer = null;
+          const audio = new Blob(conversationChunks, {
+            type: conversationRecorder?.mimeType || 'audio/webm'
+          });
+          conversationChunks = [];
+          conversationStream?.getTracks().forEach((track) => track.stop());
+          conversationStream = null;
+          conversationRecorder = null;
+          conversationVoice.textContent = '🎙️ พูดถามหุ่น';
+          if (audio.size > 0) void sendConversationAudio(audio);
+          else conversationStatus.textContent = 'ไม่ได้รับเสียง ลองกดพูดถามหุ่นอีกครั้งครับ';
+        };
+        conversationRecorder.start();
+        conversationVoice.textContent = '⏹️ หยุดและส่งคำถาม';
+        conversationStatus.textContent = 'กำลังฟังครับ พูดคำถามได้เลย แล้วกดหยุดและส่งคำถาม';
+        conversationRecordTimer = window.setTimeout(() => {
+          if (conversationRecorder?.state === 'recording') conversationRecorder.stop();
+        }, 15000);
+      } catch (error) {
+        conversationStream?.getTracks().forEach((track) => track.stop());
+        conversationStream = null;
+        conversationStatus.textContent = error.name === 'NotAllowedError'
+          ? 'ยังไม่ได้อนุญาตให้ใช้ไมโครโฟน กรุณาอนุญาตไมโครโฟนในเบราว์เซอร์'
+          : 'เปิดไมโครโฟนไม่สำเร็จ ตรวจสอบไมโครโฟนแล้วลองอีกครั้งครับ';
+      }
+    }
+
+    conversationVoice.addEventListener('click', () => {
+      if (conversationRecorder?.state === 'recording') {
+        conversationRecorder.stop();
+      } else {
+        void startConversationRecording();
+      }
+    });
+
+    conversationInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+      event.preventDefault();
+      conversationForm.requestSubmit(conversationSend);
+    });
+
+    conversationForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      void submitConversationQuestion(conversationInput.value);
+    });
+
+    /* =========================================
+       3. คลังข้อคิดธรรมะ + Aura Ripple + กระดิ่ง + พูด
+       ========================================= */
+    const quotes = [
+      { text: '“จิตที่ฝึกดีแล้ว ย่อมนำสุขมาให้”', author: '— พุทธศาสนสุภาษิต' },
+      { text: '“ความทุกข์ไม่ได้อยู่ที่เหตุการณ์ แต่อยู่ที่การยึดติดกับเหตุการณ์นั้น”', author: '— ข้อคิดแห่งสติ' },
+      { text: '“หายใจเข้าให้รู้ หายใจออกให้ปล่อยวาง แค่นี้ใจก็เบาลงแล้ว”', author: '— วิถีแห่งปัจจุบัน' },
+      { text: '“สิ่งที่ผ่านไปแล้วแก้ไขไม่ได้ สิ่งที่ยังไม่มาถึงอย่าเพิ่งกังวล”', author: '— หลักการอยู่กับปัจจุบัน' },
+      { text: '“ความสงบที่แท้จริง เกิดขึ้นได้แม้ท่ามกลางความวุ่นวาย”', author: '— เซนในชีวิตประจำวัน' },
+      { text: '“เมตตาคือภาษาที่คนหูหนวกได้ยิน และคนตาบอดมองเห็นได้”', author: '— คติธรรม' }
+    ];
+
+    let currentQuoteIndex = 0;
+    const quoteText = document.getElementById('quoteText');
+    const quoteAuthor = document.getElementById('quoteAuthor');
+    const newQuoteBtn = document.getElementById('newQuoteBtn');
+    const replayQuoteBtn = document.getElementById('replayQuoteBtn');
+
+    function showNextQuoteAndSpeak(bellDuration = 0) {
+      let nextIndex = Math.floor(Math.random() * quotes.length);
+      if (nextIndex === currentQuoteIndex) {
+        nextIndex = (nextIndex + 1) % quotes.length;
+      }
+      currentQuoteIndex = nextIndex;
+
+      quoteText.classList.add('quote-fade');
+      quoteAuthor.classList.add('quote-fade');
+
+      const nextQuote = quotes[currentQuoteIndex];
+
+      setTimeout(() => {
+        quoteText.textContent = nextQuote.text;
+        quoteAuthor.textContent = nextQuote.author;
+        quoteText.classList.remove('quote-fade');
+        quoteAuthor.classList.remove('quote-fade');
+        // ให้เสียงกระดิ่งจบก่อนเริ่มอ่าน เพื่อไม่ให้เสียงทับกัน
+        window.setTimeout(() => speakText(nextQuote.text), Math.max(0, bellDuration) * 1000);
+      }, 280);
+    }
+
+    function triggerRipple() {
+      const ripple = document.createElement('div');
+      ripple.className = 'ripple';
+      faceStage.appendChild(ripple);
+      ripple.addEventListener('animationend', () => ripple.remove());
+    }
+
+    faceStage.addEventListener('click', () => {
+      playZenBell(432, 4.2);
+      triggerRipple();
+      showNextQuoteAndSpeak(4.2);
+    });
+
+    newQuoteBtn.addEventListener('click', () => {
+      playZenBell(432, 3.8);
+      triggerRipple();
+      showNextQuoteAndSpeak(3.8);
+    });
+
+    replayQuoteBtn.addEventListener('click', () => {
+      triggerRipple();
+      speakText(quotes[currentQuoteIndex].text);
+    });
+
+    /* =========================================
+       4. สลับโหมดสงัด (Dark / Light Mode)
+       ========================================= */
+    const themeToggle = document.getElementById('themeToggle');
+    const themeIcon = document.getElementById('themeIcon');
+    const themeText = document.getElementById('themeText');
+
+    function applyTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      if (theme === 'dark') {
+        themeIcon.textContent = '☀';
+        themeText.textContent = 'โหมดสว่าง';
+      } else {
+        themeIcon.textContent = '☾';
+        themeText.textContent = 'โหมดสงัด';
+      }
+      localStorage.setItem('zen-theme', theme);
+    }
+
+    const savedTheme = localStorage.getItem('zen-theme') || 'light';
+    applyTheme(savedTheme);
+
+    themeToggle.addEventListener('click', () => {
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      applyTheme(isDark ? 'light' : 'dark');
+    });
+
+    /* =========================================
+       5. วิดเจ็ตฝึกหายใจ 4-4-4 + เสียงกระดิ่ง
+       ========================================= */
+    const breathCircle = document.getElementById('breathCircle');
+    const breathLabel = document.getElementById('breathLabel');
+    const breathPhase = document.getElementById('breathPhase');
+    const breathInstruction = document.getElementById('breathInstruction');
+    const breathToggleBtn = document.getElementById('breathToggleBtn');
+    const manualBellBtn = document.getElementById('manualBellBtn');
+
+    let isBreathing = false;
+    let breathTimerId = null;
+    let step = 0;
+
+    const breathSteps = [
+      {
+        label: 'พุท',
+        phase: 'หายใจเข้า (4 วินาที)',
+        instruction: 'สูดลมหายใจเข้าลึกๆ ช้าๆ อย่างผ่อนคลาย',
+        className: 'inhale',
+        freq: 396
+      },
+      {
+        label: 'รู้ตัว',
+        phase: 'กลั้นหายใจเบาๆ (4 วินาที)',
+        instruction: 'ประคองลมหายใจไว้ รู้สึกถึงความสงบกลางอก',
+        className: 'hold',
+        freq: null
+      },
+      {
+        label: 'โธ',
+        phase: 'หายใจออก (4 วินาที)',
+        instruction: 'ผ่อนลมหายใจออกช้าๆ ปล่อยวางความตึงเครียดทั้งหมด',
+        className: 'exhale',
+        freq: 528
+      }
+    ];
+
+    function runBreathCycle() {
+      if (!isBreathing) return;
+      const current = breathSteps[step];
+      breathCircle.classList.remove('inhale', 'hold', 'exhale');
+      breathCircle.classList.add(current.className);
+      breathLabel.textContent = current.label;
+      breathPhase.textContent = current.phase;
+      breathInstruction.textContent = current.instruction;
+
+      if (current.freq) {
+        playZenBell(current.freq, 3.2);
+      }
+
+      step = (step + 1) % breathSteps.length;
+      breathTimerId = setTimeout(runBreathCycle, 4000);
+    }
+
+    breathToggleBtn.addEventListener('click', () => {
+      if (isBreathing) {
+        isBreathing = false;
+        clearTimeout(breathTimerId);
+        breathCircle.classList.remove('inhale', 'hold', 'exhale');
+        breathLabel.textContent = 'สงบ';
+        breathPhase.textContent = 'หยุดพักชั่วคราว';
+        breathInstruction.textContent = 'นั่งตัวตรง ผ่อนคลายหัวไหล่ แล้วหายใจตามวงกลมแสงและเสียงกระดิ่ง';
+        breathToggleBtn.textContent = 'เริ่มฝึกหายใจ';
+      } else {
+        isBreathing = true;
+        step = 0;
+        breathToggleBtn.textContent = 'หยุดฝึก';
+        runBreathCycle();
+      }
+    });
+
+    manualBellBtn.addEventListener('click', () => {
+      playZenBell(432, 4.8);
+      triggerRipple();
+    });
+  </script>
+</body>
+</html>
