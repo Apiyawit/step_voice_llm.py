@@ -33,15 +33,7 @@ from robot_tts import (
     synthesize_fallback_wav,
     synthesize_voice_studio_wav,
 )
-from dhamma_db import (
-    get_teaching_by_key,
-    get_teaching_title_by_key,
-    get_teachings_by_category,
-    init_db,
-    log_dhamma_interaction,
-    normalize_thai_transcript,
-    search_dhamma,
-)
+from text_utils import normalize_thai_transcript
 
 ROBOT_MODE = os.getenv("ROBOT_MODE", "auto").strip().lower()  # "auto" | "online" | "offline"
 TTS_PLAYBACK_VOLUME = 0.68
@@ -111,8 +103,6 @@ def estimate_wav_timing(wav_path: str, text: str):
         cur += dur
     return timings
 
-
-init_db()
 
 DEFAULT_MODEL = "qwen3.5:4b"
 MODEL_NAME = os.getenv("OLLAMA_MODEL", DEFAULT_MODEL)
@@ -205,18 +195,7 @@ def warm_up_llm():
 
 
 def get_teaching_text(topic_key: str, language_code: str) -> str:
-    db_text = get_teaching_by_key(topic_key, lang=language_code)
-    if db_text:
-        return db_text
     return LANGUAGES[language_code].get(topic_key, "")
-
-
-def format_teaching_for_speech(title: str, content: str, language_code: str) -> str:
-    if language_code == "th":
-        introduction = f"เรื่องที่จะเล่าให้ฟังคือ {title} ครับ"
-    else:
-        introduction = f"The story we're about to hear is {title}."
-    return f"{introduction}\n{content}"
 
 
 def microphone_source():
@@ -315,14 +294,6 @@ def answer_question(prompt_text: str, language_code: str, source: str) -> str:
         },
     )
     answer = " ".join(res["message"]["content"].replace("*", "").replace("#", "").split())
-    log_dhamma_interaction(
-        source=source,
-        lang=language_code,
-        model=MODEL_NAME,
-        question=cleaned_question,
-        answer=answer,
-        matched_topic=None,
-    )
     shared["last_answer"] = answer
     print(f"หุ่นยนต์: {answer}")
     return answer
@@ -580,107 +551,10 @@ def process_remote_question(question):
 
 
 def speak_project_material(language_code, revision):
-    playlist = get_teachings_by_category(
-        language_code,
-        ("overview", "teaching_guide", "story"),
-    )
-    if not playlist:
-        fallback = get_teaching_text("project_summary", language_code)
-        title = get_teaching_title_by_key("project_summary", lang=language_code)
-        playlist = [(title or "", fallback)] if fallback else []
-    for title, content in playlist:
-        if revision != shared["language_revision"]:
-            break
-        text = format_teaching_for_speech(title, content, language_code) if title else content
+    text = get_teaching_text("greeting", language_code)
+    if text and revision == shared["language_revision"]:
         shared["last_answer"] = text
         speak(text, language_code, revision)
-
-
-def tell_random_teaching_for_topic(
-    question: str,
-    language_code: str,
-    revision: int,
-) -> None:
-    cleaned_question = (
-        normalize_thai_transcript(question) if language_code == "th" else question.strip()
-    )
-    db_hit = search_dhamma(
-        cleaned_question,
-        lang=language_code,
-        categories=("story",),
-    )
-    matched_topic = db_hit is not None
-    if db_hit is None:
-        random_query = "สุ่มเรื่อง" if language_code == "th" else "random story"
-        db_hit = search_dhamma(
-            random_query,
-            lang=language_code,
-            categories=("story",),
-        )
-    if db_hit is None:
-        print(f"[Dhamma DB] No stories available for language: {language_code}")
-        if revision == shared["language_revision"]:
-            message = LANGUAGES[language_code]["topic_unavailable"]
-            shared["last_answer"] = message
-            speak(message, language_code, revision)
-        return
-    if revision != shared["language_revision"]:
-        return
-
-    topic_key, content = db_hit
-    title = get_teaching_title_by_key(topic_key, lang=language_code)
-    if title:
-        answer = format_teaching_for_speech(title, content, language_code)
-    else:
-        print(f"[Dhamma DB] Missing title for teaching: {topic_key}")
-        answer = content
-
-    acknowledgement_key = (
-        "topic_acknowledgement"
-        if matched_topic
-        else "topic_fallback_acknowledgement"
-    )
-    acknowledgement = LANGUAGES[language_code][acknowledgement_key]
-    if title:
-        if language_code == "th":
-            acknowledgement = (
-                f"ได้ครับ เรื่องที่ตรงกับหัวข้อคือ {title} "
-                "เดี๋ยวผมเล่าให้ฟังนะครับ"
-                if matched_topic
-                else f"ยังไม่พบเรื่องตรงกับหัวข้อ ผมขอเลือกเรื่อง {title} "
-                "มาเล่าให้ฟังนะครับ"
-            )
-        else:
-            acknowledgement = (
-                f"The story that matches your topic is {title}. Let me tell it now."
-                if matched_topic
-                else f"I couldn't find an exact match, so I'll tell you {title} instead."
-            )
-    shared["last_answer"] = acknowledgement
-    log_dhamma_interaction(
-        source="microphone",
-        lang=language_code,
-        model=f"db:{topic_key}",
-        question=cleaned_question,
-        answer=answer,
-        matched_topic=topic_key,
-    )
-    playback_gate = threading.Event()
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        story_speech = executor.submit(
-            speak,
-            content,
-            language_code,
-            revision,
-            playback_gate,
-        )
-        try:
-            speak(acknowledgement, language_code, revision)
-            if revision == shared["language_revision"]:
-                shared["last_answer"] = answer
-        finally:
-            playback_gate.set()
-        story_speech.result()
 
 
 def announce_language(language_code, revision):

@@ -31,17 +31,7 @@ from robot_tts import (
     synthesize_fallback_wav,
     synthesize_voice_studio_wav,
 )
-from dhamma_db import (
-    get_playlist_by_category,
-    get_teaching_by_key,
-    get_teaching_title_by_key,
-    init_db,
-    log_dhamma_interaction,
-    normalize_thai_transcript,
-    search_dhamma,
-)
-
-init_db()
+from text_utils import normalize_thai_transcript
 
 DEFAULT_MODEL = (
     "qwen2.5:1.5b"
@@ -163,18 +153,7 @@ class SpeechTranscriptionError(RuntimeError):
 
 
 def get_teaching_text(topic_key: str, language_code: str) -> str:
-    db_text = get_teaching_by_key(topic_key, lang=language_code)
-    if db_text:
-        return db_text
     return LANGUAGES[language_code].get(topic_key, "")
-
-
-def format_teaching_for_speech(title: str, content: str, language_code: str) -> str:
-    if language_code == "th":
-        introduction = f"เรื่องที่จะเล่าให้ฟังคือ {title} ครับ"
-    else:
-        introduction = f"The story we're about to hear is {title}."
-    return f"{introduction}\n{content}"
 
 
 def transcribe_audio(audio_bytes: bytes, language_code: str) -> str:
@@ -331,19 +310,6 @@ def log_interaction(
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
     except OSError as exc:
         print(f"[Log] Failed to write log: {exc}")
-
-    try:
-        log_dhamma_interaction(
-            source=source,
-            lang=language_code,
-            model=effective_model,
-            question=question,
-            answer=answer,
-            matched_topic=matched_topic,
-        )
-    except Exception as exc:
-        print(f"[DB Log] Failed to write interaction to SQLite: {exc}")
-
 
 def microphone_source():
     device_index = os.getenv("MICROPHONE_DEVICE_INDEX")
@@ -645,13 +611,8 @@ def process_remote_question(question: str) -> bool:
 
 
 def speak_project_material(language_code: str, revision: int):
-    playlist = get_playlist_by_category(language_code, ("overview", "teaching_guide", "story"))
-    if not playlist:
-        fallback = get_teaching_text("project_summary", language_code)
-        playlist = [fallback] if fallback else []
-    for text in playlist:
-        if not text or revision != shared["language_revision"] or not shared["running"]:
-            break
+    text = get_teaching_text("greeting", language_code)
+    if text and revision == shared["language_revision"] and shared["running"]:
         shared["last_answer"] = text
         speak(text, language_code, revision)
 
@@ -1321,7 +1282,7 @@ def draw_summary_overlay(screen, font_title, font_summary):
     title_surface = font_title.render(title, True, (125, 211, 252))
     screen.blit(title_surface, (55, 55))
 
-    summary = shared["last_answer"] or get_teaching_text("project_summary", language_code)
+    summary = shared["last_answer"] or get_teaching_text("greeting", language_code)
     max_width = w - 110
     lines = []
     current_line = ""

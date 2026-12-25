@@ -295,13 +295,23 @@
 
     .face-stage.speaking #mouthTalking {
       opacity: 1;
-      animation: mouthMove 0.34s ease-in-out infinite alternate;
     }
 
-    @keyframes mouthMove {
-      0% { transform: scaleY(0.35) scaleX(0.92); }
-      50% { transform: scaleY(1.05) scaleX(1); }
-      100% { transform: scaleY(0.6) scaleX(0.96); }
+    #leftEyeGroup,
+    #rightEyeGroup {
+      transform-box: fill-box;
+      transform-origin: center;
+      transition: transform 0.08s ease-in;
+    }
+
+    #leftEyeGroup.blink,
+    #rightEyeGroup.blink {
+      animation: naturalBlink 0.16s ease-in-out;
+    }
+
+    @keyframes naturalBlink {
+      0%, 100% { transform: scaleY(1); }
+      45%, 55% { transform: scaleY(0.08); }
     }
 
     .speaking-badge {
@@ -680,7 +690,7 @@
           <!-- ปากตอนยิ้มสงบ -->
           <path id="mouthIdle" d="M132 198C142 206 158 206 168 198" class="face-stroke" stroke-width="2" stroke-linecap="round"/>
           <!-- ปากตอนขยับพูด -->
-          <ellipse id="mouthTalking" cx="150" cy="199" rx="11" ry="6.5" class="face-stroke" style="fill: var(--accent-soft); opacity: 0;" stroke-width="1.8"/>
+          <ellipse id="mouthTalking" cx="150" cy="199" rx="11" ry="6.5" class="face-stroke" style="fill: var(--accent-soft);" stroke-width="1.8"/>
 
           <path d="M126 238V262" class="face-stroke" stroke-width="2" stroke-linecap="round" opacity="0.65"/>
           <path d="M174 238V262" class="face-stroke" stroke-width="2" stroke-linecap="round" opacity="0.65"/>
@@ -869,9 +879,64 @@
     const voiceToggle = document.getElementById('voiceToggle');
     const voiceIcon = document.getElementById('voiceIcon');
     const voiceText = document.getElementById('voiceText');
+    const mouthTalking = document.getElementById('mouthTalking');
 
     let isVoiceEnabled = true;
     let availableVoices = window.speechSynthesis?.getVoices() ?? [];
+    let activeUtterance = null;
+    let mouthFallbackTimer = null;
+    let lastWordElapsedMs = 0;
+
+    function animateMouth(durationMs = 155) {
+      mouthTalking.getAnimations().forEach((animation) => animation.cancel());
+      mouthTalking.animate(
+        [
+          { transform: 'scaleY(0.35) scaleX(0.92)' },
+          { transform: 'scaleY(1.08) scaleX(1.04)' },
+          { transform: 'scaleY(0.58) scaleX(0.96)' }
+        ],
+        { duration: durationMs, easing: 'ease-out' }
+      );
+    }
+
+    function stopMouthSync(utterance = null) {
+      if (utterance && activeUtterance !== utterance) return;
+      if (mouthFallbackTimer !== null) {
+        window.clearInterval(mouthFallbackTimer);
+        mouthFallbackTimer = null;
+      }
+      mouthTalking.getAnimations().forEach((animation) => animation.cancel());
+      activeUtterance = null;
+      faceStage.classList.remove('speaking');
+    }
+
+    function startMouthSync(utterance) {
+      activeUtterance = utterance;
+      lastWordElapsedMs = 0;
+      faceStage.classList.add('speaking');
+      mouthFallbackTimer = window.setInterval(() => {
+        if (activeUtterance !== utterance) return;
+        animateMouth();
+      }, 180);
+    }
+
+    function syncMouthToBoundary(event) {
+      if (event.name !== 'word') return;
+      if (mouthFallbackTimer !== null) {
+        window.clearInterval(mouthFallbackTimer);
+        mouthFallbackTimer = null;
+      }
+      const elapsedMs = Number.isFinite(event.elapsedTime) ? event.elapsedTime : 0;
+      const wordDurationMs = lastWordElapsedMs
+        ? elapsedMs - lastWordElapsedMs
+        : 180;
+      lastWordElapsedMs = elapsedMs;
+      const mouthDurationMs = Math.max(
+        90,
+        Math.min(220, wordDurationMs * 0.72)
+      );
+      animateMouth(mouthDurationMs);
+    }
 
     if ('speechSynthesis' in window) {
       window.speechSynthesis.addEventListener('voiceschanged', () => {
@@ -898,7 +963,7 @@
       const cleanText = text.replace(/[“”"]/g, '').trim();
       const utterance = new SpeechSynthesisUtterance(cleanText);
       utterance.lang = 'th-TH';
-      utterance.rate = 0.62; // ช้าลงอีกสำหรับประโยคยาวและผู้สูงอายุ
+      utterance.rate = 0.55; // ช้าลงอีกสำหรับประโยคยาวและผู้สูงอายุ
       utterance.pitch = 1;
       utterance.volume = 0.9;
 
@@ -906,12 +971,13 @@
       const thaiVoice = getThaiVoice();
       if (thaiVoice) utterance.voice = thaiVoice;
 
-      utterance.onstart = () => faceStage.classList.add('speaking');
-      utterance.onend = () => faceStage.classList.remove('speaking');
-      utterance.onerror = () => faceStage.classList.remove('speaking');
-
       // Cancel only when the user explicitly starts another line.
       window.speechSynthesis.cancel();
+      activeUtterance = null;
+      utterance.onstart = () => startMouthSync(utterance);
+      utterance.onboundary = syncMouthToBoundary;
+      utterance.onend = () => stopMouthSync(utterance);
+      utterance.onerror = () => stopMouthSync(utterance);
       window.speechSynthesis.speak(utterance);
     }
 
@@ -928,7 +994,7 @@
         if ('speechSynthesis' in window) {
           window.speechSynthesis.cancel();
         }
-        faceStage.classList.remove('speaking');
+        stopMouthSync();
       }
     });
 
@@ -937,6 +1003,8 @@
        ========================================= */
     const leftPupil = document.getElementById('leftPupil');
     const rightPupil = document.getElementById('rightPupil');
+    const leftEyeGroup = document.getElementById('leftEyeGroup');
+    const rightEyeGroup = document.getElementById('rightEyeGroup');
 
     let targetX = 0;
     let targetY = 0;
@@ -988,6 +1056,21 @@
       requestAnimationFrame(animateEyes);
     }
     animateEyes();
+
+    let blinkTimerId = null;
+
+    function blinkNaturally() {
+      leftEyeGroup.classList.remove('blink');
+      rightEyeGroup.classList.remove('blink');
+      void leftEyeGroup.getBoundingClientRect();
+      leftEyeGroup.classList.add('blink');
+      rightEyeGroup.classList.add('blink');
+
+      const nextBlinkMs = 2600 + Math.random() * 2800;
+      blinkTimerId = window.setTimeout(blinkNaturally, nextBlinkMs);
+    }
+
+    blinkTimerId = window.setTimeout(blinkNaturally, 1400 + Math.random() * 1700);
 
     const conversationForm = document.getElementById('conversationForm');
     const conversationInput = document.getElementById('conversationInput');
