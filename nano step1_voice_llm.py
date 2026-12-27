@@ -3,10 +3,9 @@ import io
 import ipaddress
 import json
 import math
-
 import os
+import platform
 import random
-import re
 import socket
 import sys
 import tempfile
@@ -17,6 +16,21 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Protocol, cast
 
+YOUTUBE_REFERENCE_AUDIO = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "voice_training",
+    "youtube_reference_10_22.wav",
+)
+YOUTUBE_REFERENCE_TEXT = (
+    "เรื่องผิดหวัง เรื่องที่ยังแก้ไข่ไม่ได้ หรือคำพูดของใครบางคน "
+    "ที่ยังติดอยู่ในความคิด ขอให้เวลานี้ เป็นเวลาที่เราจะไม่ต้องคิดต่อ"
+)
+os.environ["ROBOT_TTS_PROVIDER"] = "piper"
+os.environ["CLONED_REF_AUDIO"] = YOUTUBE_REFERENCE_AUDIO
+os.environ["CLONED_REF_TEXT"] = YOUTUBE_REFERENCE_TEXT
+os.environ.setdefault("CLONED_VOICE_SPEED", "0.82")
+os.environ.setdefault("CLONED_VOICE_PITCH_SHIFT_SEMITONES", "1.2")
+
 import aiohttp
 import edge_tts
 from edge_tts.exceptions import EdgeTTSException
@@ -26,18 +40,32 @@ import pygame
 import speech_recognition as sr
 
 from robot_tts import (
+    THAI_PIPER_LENGTH_SCALE,
+    THAI_PIPER_NOISE_SCALE,
+    THAI_PIPER_NOISE_W_SCALE,
+    THAI_PIPER_VOLUME,
     THAI_STORY_PITCH,
+    THAI_STORY_PIPER_NOISE_SCALE,
+    THAI_STORY_PIPER_NOISE_W_SCALE,
+    THAI_STORY_PIPER_LENGTH_SCALE,
+    THAI_STORY_PIPER_VOLUME,
     THAI_STORY_RATE,
-    THAI_STORY_VOICE,
     edge_tts_available,
+    prewarm_fallback_tts,
     synthesize_fallback_wav,
     synthesize_voice_studio_wav,
 )
-from text_utils import normalize_thai_transcript
+from dhamma_db import (
+    get_teaching_by_key,
+    get_teaching_title_by_key,
+    get_teachings_by_category,
+    init_db,
+    log_dhamma_interaction,
+    normalize_thai_transcript,
+    search_dhamma,
+)
 
 ROBOT_MODE = os.getenv("ROBOT_MODE", "auto").strip().lower()  # "auto" | "online" | "offline"
-TTS_PLAYBACK_VOLUME = 0.68
-TTS_FADE_IN_MS = 80
 ASR_MODEL_NAME = os.getenv("ROBOT_ASR_MODEL", "medium")
 _asr_model = None
 _asr_lock = threading.Lock()
@@ -104,26 +132,29 @@ def estimate_wav_timing(wav_path: str, text: str):
     return timings
 
 
-DEFAULT_MODEL = "qwen3.5:4b"
+init_db()
+
+DEFAULT_MODEL = (
+    "qwen2.5:1.5b"
+    if platform.machine().lower().startswith(("arm", "aarch"))
+    else "qwen3.5:4b"
+)
 MODEL_NAME = os.getenv("OLLAMA_MODEL", DEFAULT_MODEL)
 LANGUAGES = {
     "th": {
         "name": "Thai",
-        "voice": THAI_STORY_VOICE,
-        "tts_rate": THAI_STORY_RATE,
-        "tts_pitch": THAI_STORY_PITCH,
+        "voice": "th-TH-NiwatNeural",
+        "tts_rate": "-38%",
+        "tts_pitch": "-4Hz",
         "recognition": "th-TH",
         "system_prompt": (
             "คุณคือหุ่นยนต์นักเล่านิทานธรรมะผู้เปี่ยมด้วยความเมตตา สำหรับเล่าให้ผู้สูงอายุฟัง "
-            "แต่งเรื่องธรรมะสดใหม่ให้ตรงกับหัวข้อที่ผู้ฟังขอ "
-            "เล่าเป็นร้อยแก้วต่อเนื่อง 30 ถึง 40 ประโยคเต็ม โดยเริ่มจากเหตุการณ์ในเรื่องทันที "
-            "ความยาวนี้เป็นข้อกำหนดสำคัญ ห้ามจบเรื่องก่อนเล่าครบอย่างน้อย 30 ประโยค "
-            "ดำเนินเรื่องสามช่วงต่อเนื่อง ช่วงละประมาณ 10 ถึง 12 ประโยค โดยห้ามแสดงการแบ่งช่วง "
-            "ใส่เครื่องหมายจุดท้ายประโยคเพื่อเว้นจังหวะการพูด แต่ห้ามขึ้นบรรทัดใหม่ "
-            "ให้ตัวละครและบทสนทนาปรากฏอย่างเป็นธรรมชาติภายในเรื่อง "
-            "สอดแทรกข้อคิดและคำอวยพรไว้ในตอนจบของเรื่องเดียวกัน ห้ามแยกย่อหน้าหรือหัวข้อสรุปข้อคิด "
-            "ห้ามเกริ่นนำ ห้ามตั้งชื่อเรื่อง ห้ามแนะนำตัวละครแยกเป็นรายการ "
-            "ห้ามใช้หัวข้อ รายการ หรือลำดับเลข และห้ามเปลี่ยนไปเล่าเรื่องนอกหัวข้อที่ผู้ฟังขอ"
+            "ไม่ว่าผู้ฟังจะถามเรื่องใด หรือขอให้เล่าเรื่องอะไร เช่น ความรัก ครอบครัว ความเหงา สุขภาพ การปล่อยวาง หรือเรื่องอื่นๆ "
+            "ให้เล่าเป็นเรื่องเล่าธรรมะหรือนิทานธรรมะสดใหม่ มีชื่อตัวละคร มีฉากบรรยากาศที่อบอุ่น "
+            "มีบทสนทนาโต้ตอบที่กินใจ มีข้อคิดธรรมะที่ลึกซึ้ง และปิดท้ายด้วยคำอวยพรที่อบอุ่นใจแก่ผู้สูงอายุ "
+            "ก่อนเริ่มเล่า ให้เกริ่นสั้นๆ ว่าเรื่องนี้เกี่ยวกับอะไร แล้วพูดชื่อเรื่อง "
+            "จากนั้นจึงเล่าเนื้อหา ความยาว 30 ประโยคเต็ม "
+            "ห้ามตอบสั้นๆ และห้ามใช้สัญลักษณ์พิเศษ"
         ),
         "greeting": (
             "เจริญพรครับคุณตาคุณยาย วันนี้ขอเชิญพักผ่อนตามสบาย แล้วมาร่วมรับฟังเรื่องเล่าธรรมะขนาดยาว "
@@ -145,7 +176,7 @@ LANGUAGES = {
         "system_prompt": (
             "You are a warm, gentle Dhamma storyteller for senior listeners. "
             "Whatever topic the user asks about—love, family, loneliness, aging, letting go, or daily life—"
-            "always tell a fresh, heartwarming Dhamma story of 30 to 40 natural sentences with named characters, "
+            "always tell a fresh, heartwarming Dhamma story of exactly 30 natural sentences with named characters, "
             "heartfelt dialogue, a peaceful setting, deep spiritual insight, and a warm blessing at the end. "
             "Briefly introduce what the story is about and state its title before telling the story, without special symbols."
         ),
@@ -179,23 +210,19 @@ class _GoogleSpeechRecognizer(Protocol):
     def recognize_google(self, audio_data: sr.AudioData, language: str = "en-US") -> str: ...
 
 
-def warm_up_llm():
-    """อุ่นเครื่องโมเดล Ollama รอไว้ใน RAM ตั้งแต่เปิดโปรแกรม"""
-    try:
-        ollama.chat(
-            model=MODEL_NAME,
-            messages=[{"role": "user", "content": "สวัสดี"}],
-            think=False,
-            keep_alive="30m",
-            options={"num_predict": 1},
-        )
-        print(f"[LLM] Model '{MODEL_NAME}' warmed up and ready.")
-    except Exception as error:
-        print(f"[LLM] Warm-up skipped: {error}")
-
-
 def get_teaching_text(topic_key: str, language_code: str) -> str:
+    db_text = get_teaching_by_key(topic_key, lang=language_code)
+    if db_text:
+        return db_text
     return LANGUAGES[language_code].get(topic_key, "")
+
+
+def format_teaching_for_speech(title: str, content: str, language_code: str) -> str:
+    if language_code == "th":
+        introduction = f"เรื่องที่จะเล่าให้ฟังคือ {title} ครับ"
+    else:
+        introduction = f"The story we're about to hear is {title}."
+    return f"{introduction}\n{content}"
 
 
 def microphone_source():
@@ -266,17 +293,10 @@ def answer_question(prompt_text: str, language_code: str, source: str) -> str:
     language = LANGUAGES[language_code]
 
     story_prompt = (
-        f"ช่วยเล่านิทานธรรมะสำหรับผู้สูงอายุเกี่ยวกับหัวข้อ {cleaned_question} "
-        "ต้องเล่าให้ครบ 30 ถึง 40 ประโยคเต็ม ความยาวนี้เป็นข้อกำหนดสำคัญ ห้ามจบก่อนครบ 30 ประโยค "
-        "ดำเนินเรื่องสามช่วงต่อเนื่อง ช่วงละประมาณ 10 ถึง 12 ประโยค แต่ห้ามแสดงการแบ่งช่วง "
-        "เขียนเป็นเรื่องเล่าร้อยแก้วต่อเนื่องและใส่เครื่องหมายจุดท้ายประโยคเพื่อเว้นจังหวะการพูด "
-        "ห้ามขึ้นบรรทัดใหม่ "
-        "เริ่มที่เหตุการณ์ทันที ไม่ต้องเกริ่น ไม่ต้องตั้งชื่อเรื่อง "
-        "ไม่ต้องแนะนำตัวละครแยกต่างหาก และห้ามแบ่งเป็นหัวข้อ รายการ หรือลำดับเลข "
-        "ให้มีบทสนทนาตามธรรมชาติ และสอดแทรกข้อคิดกับคำอวยพรในตอนจบของเรื่องเดียวกัน "
-        "ห้ามแยกย่อหน้าหรือหัวข้อสรุปข้อคิด"
+        f"ช่วยแต่งและเล่าเรื่องเล่าธรรมะหรือนิทานธรรมะสดใหม่ ความยาว 30 ประโยคเต็ม "
+        f"มีตัวละครและบทสนทนาที่อบอุ่น สำหรับผู้สูงอายุ เกี่ยวกับหัวข้อนี้ให้ฟังหน่อยครับ: {cleaned_question}"
         if language_code == "th"
-        else f"Please create and tell a fresh, warm Dhamma story in 30 to 40 sentences with characters and heartfelt dialogue for senior listeners about: {cleaned_question}"
+        else f"Please create and tell a fresh, warm Dhamma story in exactly 30 sentences with characters and heartfelt dialogue for senior listeners about: {cleaned_question}"
     )
 
     res = ollama.chat(
@@ -286,14 +306,17 @@ def answer_question(prompt_text: str, language_code: str, source: str) -> str:
             {"role": "user", "content": story_prompt},
         ],
         think=False,
-        keep_alive="30m",
-        options={
-            "num_predict": 1800,
-            "temperature": 0.7,
-            "top_p": 0.9,
-        },
+        options={"num_predict": 2048, "temperature": 0.8, "top_p": 0.9},
     )
-    answer = " ".join(res["message"]["content"].replace("*", "").replace("#", "").split())
+    answer = res["message"]["content"].replace("*", "").replace("#", "").strip()
+    log_dhamma_interaction(
+        source=source,
+        lang=language_code,
+        model=MODEL_NAME,
+        question=cleaned_question,
+        answer=answer,
+        matched_topic=None,
+    )
     shared["last_answer"] = answer
     print(f"หุ่นยนต์: {answer}")
     return answer
@@ -301,28 +324,6 @@ def answer_question(prompt_text: str, language_code: str, source: str) -> str:
 
 def ask_llm(prompt_text: str, language_code: str, source: str = "microphone") -> str:
     return answer_question(prompt_text, language_code, source=source)
-
-
-def _split_story_for_speech(text, max_characters=450):
-    chunks = []
-    current = ""
-    for sentence in re.split(r"(?<=[.!?。！？])", text):
-        while len(sentence) > max_characters:
-            boundary = sentence.rfind(" ", 0, max_characters)
-            if boundary <= 0:
-                boundary = max_characters
-            if current.strip():
-                chunks.append(current)
-                current = ""
-            chunks.append(sentence[:boundary])
-            sentence = sentence[boundary:]
-        if current and len(current) + len(sentence) > max_characters:
-            chunks.append(current)
-            current = ""
-        current += sentence
-    if current.strip():
-        chunks.append(current)
-    return chunks
 
 
 async def save_tts(
@@ -360,35 +361,48 @@ async def save_tts(
     return word_boundaries
 
 
-def _prepare_speech(text, lang_code):
+def speak(
+    text,
+    language_code=None,
+    expected_revision=None,
+    playback_gate=None,
+    static_audio_path=None,
+    prefer_fallback=False,
+    slow_narration=False,
+):
+    if expected_revision is None:
+        expected_revision = shared["language_revision"]
+    lang_code = language_code or shared["language"]
     language = LANGUAGES[lang_code]
-    studio_audio = synthesize_voice_studio_wav(text, lang_code)
+    static_audio = None
+    if static_audio_path:
+        try:
+            with open(static_audio_path, "rb") as audio_file:
+                static_audio = audio_file.read()
+        except OSError as error:
+            print(f"[TTS] Could not read startup audio: {error}")
+
     online_ready = (
-        studio_audio is None
-        and ROBOT_MODE != "offline"
+        ROBOT_MODE != "offline"
         and edge_tts_available()
     )
-    if studio_audio is None and ROBOT_MODE != "offline" and not online_ready:
-        print("[TTS] Edge TTS endpoint unavailable; trying fallback TTS.")
-    suffix = (
-        ".wav"
-        if studio_audio is not None
-        else ".mp3"
-        if online_ready
-        else ".wav"
-    )
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as audio_file:
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as audio_file:
         audio_path = audio_file.name
 
     try:
         speech_timing = []
-        used_offline = studio_audio is None and not online_ready
-        if studio_audio is not None:
+        used_offline = False
+        cloned_audio = static_audio
+        if cloned_audio is None and not prefer_fallback:
+            cloned_audio = synthesize_voice_studio_wav(text, lang_code)
+        if cloned_audio is not None:
             with open(audio_path, "wb") as audio_file:
-                audio_file.write(studio_audio)
-            print("[TTS] Using Voice Studio voice.")
+                audio_file.write(cloned_audio)
             speech_timing = estimate_wav_timing(audio_path, text)
         elif online_ready:
+            os.remove(audio_path)
+            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as audio_file:
+                audio_path = audio_file.name
             for attempt in range(3):
                 try:
                     speech_timing = asyncio.run(
@@ -419,7 +433,32 @@ def _prepare_speech(text, lang_code):
                 os.remove(audio_path)
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as wav_file:
                 audio_path = wav_file.name
-            if not synthesize_fallback_wav(text, audio_path, lang_code):
+            if not synthesize_fallback_wav(
+                text,
+                audio_path,
+                lang_code,
+                length_scale=(
+                    THAI_STORY_PIPER_LENGTH_SCALE
+                    if slow_narration
+                    else THAI_PIPER_LENGTH_SCALE
+                ),
+                noise_scale=(
+                    THAI_STORY_PIPER_NOISE_SCALE
+                    if slow_narration
+                    else THAI_PIPER_NOISE_SCALE
+                ),
+                noise_w_scale=(
+                    THAI_STORY_PIPER_NOISE_W_SCALE
+                    if slow_narration
+                    else THAI_PIPER_NOISE_W_SCALE
+                ),
+                volume=(
+                    THAI_STORY_PIPER_VOLUME
+                    if slow_narration
+                    else THAI_PIPER_VOLUME
+                ),
+                match_reference_timbre=not slow_narration,
+            ):
                 if lang_code == "th":
                     print(
                         "[TTS] No male Thai voice available. "
@@ -428,111 +467,39 @@ def _prepare_speech(text, lang_code):
                 else:
                     print("[TTS] No voice is available for this language.")
                 shared["status"] = "ไม่มีเสียงภาษาไทยที่ใช้งานได้"
-                os.remove(audio_path)
-                return None
+                return
             speech_timing = estimate_wav_timing(audio_path, text)
-        return audio_path, speech_timing
-    except Exception:
-        if os.path.exists(audio_path):
-            os.remove(audio_path)
-        raise
-
-
-def _play_prepared_speech(
-    audio_path,
-    speech_timing,
-    expected_revision,
-    playback_gate=None,
-):
-    if expected_revision != shared["language_revision"]:
-        return
-    if playback_gate is not None:
-        playback_gate.wait()
-    if expected_revision != shared["language_revision"]:
-        return
-    with audio_lock:
         if expected_revision != shared["language_revision"]:
             return
-        shared["status"] = "กำลังเล่านิทานธรรมะ..."
-        try:
-            shared["speech_timing"] = speech_timing
-            pygame.mixer.music.load(audio_path)
-            pygame.mixer.music.set_volume(TTS_PLAYBACK_VOLUME)
-            shared["speaking"] = True
-            pygame.mixer.music.play(fade_ms=TTS_FADE_IN_MS)
-            while (
-                shared["running"]
-                and expected_revision == shared["language_revision"]
-                and pygame.mixer.music.get_busy()
-            ):
-                time.sleep(0.05)
-        finally:
+        if playback_gate is not None:
+            playback_gate.wait()
+        if expected_revision != shared["language_revision"]:
+            return
+        with audio_lock:
+            if expected_revision != shared["language_revision"]:
+                return
+            shared["status"] = "กำลังเล่านิทานธรรมะ..."
             try:
-                pygame.mixer.music.unload()
+                shared["speech_timing"] = speech_timing
+                pygame.mixer.music.load(audio_path)
+                shared["speaking"] = True
+                pygame.mixer.music.play()
+                while (
+                    shared["running"]
+                    and expected_revision == shared["language_revision"]
+                    and pygame.mixer.music.get_busy()
+                ):
+                    time.sleep(0.05)
             finally:
-                shared["speaking"] = False
-                shared["speech_timing"] = []
-                shared["status"] = "พร้อมฟังคำขอเรื่องเล่า..."
-
-
-def speak(text, language_code=None, expected_revision=None, playback_gate=None):
-    if expected_revision is None:
-        expected_revision = shared["language_revision"]
-    lang_code = language_code or shared["language"]
-    prepared_speech = _prepare_speech(text, lang_code)
-    if prepared_speech is None:
-        return
-    audio_path, speech_timing = prepared_speech
-    try:
-        _play_prepared_speech(
-            audio_path,
-            speech_timing,
-            expected_revision,
-            playback_gate,
-        )
+                try:
+                    pygame.mixer.music.unload()
+                finally:
+                    shared["speaking"] = False
+                    shared["speech_timing"] = []
+                    shared["status"] = "พร้อมฟังคำขอเรื่องเล่า..."
     finally:
         if os.path.exists(audio_path):
             os.remove(audio_path)
-
-
-def speak_story(text, language_code=None, expected_revision=None):
-    if expected_revision is None:
-        expected_revision = shared["language_revision"]
-    lang_code = language_code or shared["language"]
-    chunks = _split_story_for_speech(text)
-    if len(chunks) <= 1:
-        speak(text, lang_code, expected_revision)
-        return
-
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        prepared_future = executor.submit(_prepare_speech, chunks[0], lang_code)
-        for index in range(len(chunks)):
-            prepared_speech = prepared_future.result()
-            if prepared_speech is None:
-                break
-            audio_path, speech_timing = prepared_speech
-            if (
-                not shared["running"]
-                or expected_revision != shared["language_revision"]
-            ):
-                if os.path.exists(audio_path):
-                    os.remove(audio_path)
-                break
-            if index + 1 < len(chunks):
-                prepared_future = executor.submit(
-                    _prepare_speech,
-                    chunks[index + 1],
-                    lang_code,
-                )
-            try:
-                _play_prepared_speech(
-                    audio_path,
-                    speech_timing,
-                    expected_revision,
-                )
-            finally:
-                if os.path.exists(audio_path):
-                    os.remove(audio_path)
 
 
 def process_remote_question(question):
@@ -543,18 +510,124 @@ def process_remote_question(question):
         if revision != shared["language_revision"]:
             return False
         threading.Thread(
-            target=speak_story,
+            target=speak,
             args=(answer, language_code, revision),
+            kwargs={"slow_narration": True},
             daemon=True,
         ).start()
         return revision == shared["language_revision"]
 
 
 def speak_project_material(language_code, revision):
-    text = get_teaching_text("greeting", language_code)
-    if text and revision == shared["language_revision"]:
+    playlist = get_teachings_by_category(
+        language_code,
+        ("overview", "teaching_guide", "story"),
+    )
+    if not playlist:
+        fallback = get_teaching_text("project_summary", language_code)
+        title = get_teaching_title_by_key("project_summary", lang=language_code)
+        playlist = [(title or "", fallback)] if fallback else []
+    for title, content in playlist:
+        if revision != shared["language_revision"]:
+            break
+        text = format_teaching_for_speech(title, content, language_code) if title else content
         shared["last_answer"] = text
-        speak(text, language_code, revision)
+        speak(
+            text,
+            language_code,
+            revision,
+            slow_narration=True,
+        )
+
+
+def tell_random_teaching_for_topic(
+    question: str,
+    language_code: str,
+    revision: int,
+) -> None:
+    cleaned_question = (
+        normalize_thai_transcript(question) if language_code == "th" else question.strip()
+    )
+    db_hit = search_dhamma(
+        cleaned_question,
+        lang=language_code,
+        categories=("story",),
+    )
+    matched_topic = db_hit is not None
+    if db_hit is None:
+        random_query = "สุ่มเรื่อง" if language_code == "th" else "random story"
+        db_hit = search_dhamma(
+            random_query,
+            lang=language_code,
+            categories=("story",),
+        )
+    if db_hit is None:
+        print(f"[Dhamma DB] No stories available for language: {language_code}")
+        if revision == shared["language_revision"]:
+            message = LANGUAGES[language_code]["topic_unavailable"]
+            shared["last_answer"] = message
+            speak(message, language_code, revision)
+        return
+    if revision != shared["language_revision"]:
+        return
+
+    topic_key, content = db_hit
+    title = get_teaching_title_by_key(topic_key, lang=language_code)
+    if title:
+        answer = format_teaching_for_speech(title, content, language_code)
+    else:
+        print(f"[Dhamma DB] Missing title for teaching: {topic_key}")
+        answer = content
+
+    acknowledgement_key = (
+        "topic_acknowledgement"
+        if matched_topic
+        else "topic_fallback_acknowledgement"
+    )
+    acknowledgement = LANGUAGES[language_code][acknowledgement_key]
+    if title:
+        if language_code == "th":
+            acknowledgement = (
+                f"ได้ครับ เรื่องที่ตรงกับหัวข้อคือ {title} "
+                "เดี๋ยวผมเล่าให้ฟังนะครับ"
+                if matched_topic
+                else f"ยังไม่พบเรื่องตรงกับหัวข้อ ผมขอเลือกเรื่อง {title} "
+                "มาเล่าให้ฟังนะครับ"
+            )
+        else:
+            acknowledgement = (
+                f"The story that matches your topic is {title}. Let me tell it now."
+                if matched_topic
+                else f"I couldn't find an exact match, so I'll tell you {title} instead."
+            )
+    shared["last_answer"] = acknowledgement
+    log_dhamma_interaction(
+        source="microphone",
+        lang=language_code,
+        model=f"db:{topic_key}",
+        question=cleaned_question,
+        answer=answer,
+        matched_topic=topic_key,
+    )
+    playback_gate = threading.Event()
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        story_speech = executor.submit(
+            speak,
+            content,
+            language_code,
+            revision,
+            playback_gate,
+            None,
+            False,
+            True,
+        )
+        try:
+            speak(acknowledgement, language_code, revision)
+            if revision == shared["language_revision"]:
+                shared["last_answer"] = answer
+        finally:
+            playback_gate.set()
+        story_speech.result()
 
 
 def announce_language(language_code, revision):
@@ -570,20 +643,27 @@ def announce_language(language_code, revision):
 
 def bot_loop():
     time.sleep(0.5)
-    # อุ่นเครื่องโมเดลรอไว้ตั้งแต่หุ่นยนต์เริ่มพูดเกริ่น
-    threading.Thread(target=warm_up_llm, daemon=True).start()
-
     active_language = shared["language"]
     active_revision = shared["language_revision"]
     awaiting_initial_topic = active_revision == 0
     if active_revision == 0:
-        greeting = get_teaching_text("greeting", active_language) or LANGUAGES[active_language]["greeting"]
+        greeting = LANGUAGES[active_language]["greeting"]
         shared["last_answer"] = greeting
-        speak(greeting, active_language, active_revision)
+        speak(
+            greeting,
+            active_language,
+            active_revision,
+            prefer_fallback=True,
+        )
         if shared["language_revision"] == active_revision:
             prompt = LANGUAGES[active_language]["topic_prompt"]
             shared["last_answer"] = prompt
-            speak(prompt, active_language, active_revision)
+            speak(
+                prompt,
+                active_language,
+                active_revision,
+                prefer_fallback=True,
+            )
     else:
         with announcement_condition:
             while (
@@ -611,7 +691,12 @@ def bot_loop():
             if awaiting_initial_topic and shared["language_revision"] == active_revision:
                 prompt = LANGUAGES[active_language]["topic_prompt"]
                 shared["last_answer"] = prompt
-                speak(prompt, active_language, active_revision)
+                speak(
+                    prompt,
+                    active_language,
+                    active_revision,
+                    prefer_fallback=True,
+                )
             continue
 
         question, _, input_revision = listen()
@@ -632,7 +717,12 @@ def bot_loop():
             if awaiting_initial_topic and shared["language_revision"] == active_revision:
                 prompt = LANGUAGES[active_language]["topic_prompt"]
                 shared["last_answer"] = prompt
-                speak(prompt, active_language, active_revision)
+                speak(
+                    prompt,
+                    active_language,
+                    active_revision,
+                    prefer_fallback=True,
+                )
             continue
         if not question:
             continue
@@ -642,35 +732,25 @@ def bot_loop():
             speak(language["shutdown"], active_language, active_revision)
             shared["running"] = False
             break
-
-        awaiting_initial_topic = False
-        ack = (
-            f"ได้ครับ เดี๋ยวผมเตรียมเรื่องเกี่ยวกับ {question} "
-            "มาเล่าให้ฟังอย่างสบาย ๆ นะครับ"
-            if active_language == "th"
-            else f"Of course. I will prepare a gentle story about {question} and share it with you."
-        )
-
-        # ให้ LLM แต่งเรื่องจนเสร็จสมบูรณ์ในพื้นหลัง ขนานไปกับตอนที่หุ่นยนต์พูดตอบรับ
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            story_future = executor.submit(ask_llm, question, active_language, "microphone")
-            speak(ack, active_language, active_revision)
-            try:
-                answer = story_future.result()
-            except (ollama.ResponseError, httpx.HTTPError, OSError) as error:
-                print(f"[LLM] Story generation failed with '{MODEL_NAME}': {error}")
-                shared["status"] = "เรียกใช้โมเดลแต่งเรื่องไม่สำเร็จ กรุณาตรวจสอบ Ollama"
-                error_message = (
-                    "ขออภัยครับ ตอนนี้เรียกใช้โมเดลแต่งเรื่องไม่ได้ "
-                    "กรุณาตรวจสอบบริการ Ollama แล้วลองใหม่อีกครั้ง"
-                    if active_language == "th"
-                    else "Sorry, I could not reach the story model. Please check Ollama and try again."
+        if awaiting_initial_topic:
+            awaiting_initial_topic = False
+            answer = ask_llm(question, active_language, source="microphone")
+            if shared["language_revision"] == active_revision:
+                speak(
+                    answer,
+                    active_language,
+                    active_revision,
+                    slow_narration=True,
                 )
-                speak(error_message, active_language, active_revision)
-                continue
-
-        if shared["language_revision"] == active_revision and answer:
-            speak_story(answer, active_language, active_revision)
+            continue
+        answer = ask_llm(question, active_language, source="microphone")
+        if shared["language_revision"] == active_revision:
+            speak(
+                answer,
+                active_language,
+                active_revision,
+                slow_narration=True,
+            )
 
 
 def language_from_key_event(event):
@@ -968,6 +1048,7 @@ def ui_loop():
     blink_started_at = None
     blink_duration = 0.16
 
+    threading.Thread(target=prewarm_fallback_tts, daemon=True).start()
     bot_thread = threading.Thread(target=bot_loop, daemon=True)
     bot_thread.start()
 

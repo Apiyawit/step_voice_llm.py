@@ -1,0 +1,27 @@
+{
+  "owner": "ตาล",
+  "sample_count": 19,
+  "format": "mono PCM 16-bit WAV",
+  "sample_rate": 24000,
+  "files": [
+    "1.wav",
+    "2.wav",
+    "3.wav",
+    "4.wav",
+    "5.wav",
+    "6.wav",
+    "7.wav",
+    "8.wav",
+    "9.wav",
+    "10.wav",
+    "11.wav",
+    "14.wav",
+    "15.wav",
+    "19.wav",
+    "20.wav",
+    "22.wav",
+    "23.wav",
+    "25.wav",
+    "26.wav"
+  ]
+}

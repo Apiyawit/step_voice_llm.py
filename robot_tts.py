@@ -4,6 +4,7 @@ import ipaddress
 import os
 import re
 import shutil
+import site
 import socket
 import ssl
 import subprocess
@@ -21,8 +22,18 @@ import httpx
 THAI_STORY_VOICE = "th-TH-NiwatNeural"
 THAI_STORY_RATE = "-32%"
 THAI_STORY_PITCH = "+0Hz"
-THAI_PIPER_LENGTH_SCALE = 1.20
-THAI_PIPER_SENTENCE_SILENCE = 0.18
+THAI_PIPER_LENGTH_SCALE = 1.42
+THAI_STORY_PIPER_LENGTH_SCALE = 1.65
+THAI_PIPER_NOISE_SCALE = 0.30
+THAI_PIPER_NOISE_W_SCALE = 0.18
+THAI_STORY_PIPER_NOISE_SCALE = 0.22
+THAI_STORY_PIPER_NOISE_W_SCALE = 0.12
+THAI_PIPER_SENTENCE_SILENCE = 0.28
+THAI_PIPER_VOLUME = 0.72
+THAI_STORY_PIPER_VOLUME = 0.68
+THAI_PIPER_PITCH_SHIFT_SEMITONES = -1.8
+THAI_PIPER_POST_GAIN = 1.10
+THAI_PIPER_SOFT_CUTOFF_HZ = 5500
 VOICE_STUDIO_MAX_CHARACTERS = 600
 VOICE_STUDIO_PAUSE_MS = 60
 VOICE_STUDIO_EDGE_FADE_MS = 5
@@ -30,13 +41,24 @@ VOICE_STUDIO_SPEED = 0.82
 VOICE_STUDIO_EMOTION = "warm"
 VOICE_STUDIO_WEIGHT = "own"
 VOICE_STUDIO_TONE = 0
+F5_TTS_TIMEOUT_SECONDS = 180
 
-# --- ตั้งค่าเสียงโคลนจากไฟล์ download.mp3 (F5-TTS) ---
-CLONED_REF_AUDIO = os.getenv("CLONED_REF_AUDIO", "ref_voice.wav").strip()
+# --- ตั้งค่าเสียงโคลนจากไฟล์อ้างอิงภายนอก (F5-TTS) ---
+CLONED_REF_AUDIO = os.getenv(
+    "CLONED_REF_AUDIO",
+    "",
+).strip()
 CLONED_REF_TEXT = os.getenv(
     "CLONED_REF_TEXT",
-    "ได้ แต่เขาสามารถเดินอย่างมั่นคง โดยไม่สะดุดหินหรือหลงทาง ฉันใดก็ฉันนั้น ธรรมะช่วยให้เจ้าเดินไปในเส้นทางชีวิต",
+    "",
 ).strip()
+CLONED_VOICE_SPEED = os.getenv(
+    "CLONED_VOICE_SPEED",
+    "0.82",
+).strip()
+CLONED_VOICE_PITCH_SHIFT_SEMITONES = float(
+    os.getenv("CLONED_VOICE_PITCH_SHIFT_SEMITONES", "1.2").strip()
+)
 USE_CLONED_VOICE = os.getenv("USE_CLONED_VOICE", "1").strip().lower() not in {"0", "false", "no"}
 
 _piper_voice = None
@@ -47,13 +69,47 @@ _edge_tts_checked_at = 0.0
 _edge_tts_is_available = False
 
 
+def _find_f5_tts_cli() -> str | None:
+    configured_cli = os.getenv("F5_TTS_CLI", "").strip()
+    if configured_cli:
+        return configured_cli if os.path.isfile(configured_cli) else None
+
+    cli_path = shutil.which("f5-tts_infer-cli")
+    if cli_path:
+        return cli_path
+
+    user_scripts = Path(site.getusersitepackages()).parent / "Scripts"
+    for executable in ("f5-tts_infer-cli.exe", "f5-tts_infer-cli"):
+        candidate = user_scripts / executable
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def _find_ffmpeg_shared_bin() -> str | None:
+    configured_bin = os.getenv("FFMPEG_SHARED_BIN", "").strip()
+    if configured_bin and (Path(configured_bin) / "ffmpeg.exe").is_file():
+        return configured_bin
+
+    local_app_data = os.getenv("LOCALAPPDATA", "").strip()
+    if not local_app_data:
+        return None
+    packages_dir = Path(local_app_data) / "Microsoft" / "WinGet" / "Packages"
+    for package_dir in packages_dir.glob("Gyan.FFmpeg.Shared_*"):
+        for bin_dir in package_dir.glob("ffmpeg-*-full_build-shared/bin"):
+            if (bin_dir / "ffmpeg.exe").is_file():
+                return str(bin_dir)
+    return None
+
+
 def synthesize_cloned_voice_wav(text: str, language_code: str) -> bytes | None:
-    """สร้างเสียงพูดภาษาไทยจากไฟล์เสียงต้นแบบ (ref_voice.wav / download.mp3) ด้วย F5-TTS"""
+    """สร้างเสียงพูดภาษาไทยจากไฟล์อ้างอิงภายนอกด้วย F5-TTS"""
     if not USE_CLONED_VOICE or language_code != "th" or not text.strip():
         return None
     if not CLONED_REF_AUDIO or not os.path.exists(CLONED_REF_AUDIO):
         return None
-    if not shutil.which("f5-tts_infer-cli"):
+    f5_tts_cli = _find_f5_tts_cli()
+    if f5_tts_cli is None:
         print("[TTS] ไม่พบคำสั่ง f5-tts_infer-cli (ติดตั้งด้วย pip install f5-tts)")
         return None
 
@@ -61,15 +117,38 @@ def synthesize_cloned_voice_wav(text: str, language_code: str) -> bytes | None:
         out_path = out_file.name
 
     try:
+        wrapper_path = Path(__file__).with_name("f5_tts_wrapper.py")
         command = [
-            "f5-tts_infer-cli",
+            sys.executable,
+            str(wrapper_path),
             "--ref_audio", CLONED_REF_AUDIO,
             "--ref_text", CLONED_REF_TEXT,
             "--gen_text", text,
             "--output_file", out_path,
+            "--nfe_step", "16",
+            "--speed", CLONED_VOICE_SPEED,
         ]
-        proc = subprocess.run(command, capture_output=True, check=False)
+        process_env = os.environ.copy()
+        ffmpeg_shared_bin = _find_ffmpeg_shared_bin()
+        if ffmpeg_shared_bin:
+            process_env["PATH"] = (
+                ffmpeg_shared_bin
+                + os.pathsep
+                + process_env.get("PATH", "")
+            )
+        proc = subprocess.run(
+            command,
+            capture_output=True,
+            check=False,
+            env=process_env,
+            timeout=F5_TTS_TIMEOUT_SECONDS,
+        )
         if proc.returncode == 0 and wav_has_audio(out_path):
+            _postprocess_wav(
+                out_path,
+                CLONED_VOICE_PITCH_SHIFT_SEMITONES,
+                1.0,
+            )
             print(f"[TTS] Using cloned voice from {CLONED_REF_AUDIO}")
             return Path(out_path).read_bytes()
         if proc.stderr:
@@ -183,24 +262,27 @@ def synthesize_voice_studio_wav(text: str, language_code: str) -> bytes | None:
     """Use a cloned F5-TTS voice or a trained Voice Studio voice for Thai when configured.
 
     Set VOICE_STUDIO_URL, VOICE_STUDIO_KEY, and VOICE_STUDIO_VOICE_ID.
-    ROBOT_TTS_PROVIDER=auto uses it when configured; "edge" disables it and
+    ROBOT_TTS_PROVIDER=auto uses cloned voice then Voice Studio;
+    "cloned" uses only the configured F5-TTS voice; "edge" disables it;
     "voice-studio" requires that configuration.
     """
     provider = os.getenv("ROBOT_TTS_PROVIDER", "auto").strip().lower()
-    if provider not in {"auto", "edge", "voice-studio"}:
+    if provider not in {"auto", "cloned", "piper", "edge", "voice-studio"}:
         raise RuntimeError(
-            "ROBOT_TTS_PROVIDER must be auto, edge, or voice-studio."
+            "ROBOT_TTS_PROVIDER must be auto, cloned, piper, edge, or voice-studio."
         )
-    if provider == "edge" or language_code != "th":
+    if provider in {"piper", "edge"} or language_code != "th":
         return None
     if not text.strip():
         return None
 
     # 1. ลองใช้เสียงโคลนจากไฟล์ ref_voice.wav (download.mp3) ก่อน
-    if provider == "auto":
+    if provider in {"auto", "cloned"}:
         cloned_audio = synthesize_cloned_voice_wav(text, language_code)
         if cloned_audio is not None:
             return cloned_audio
+    if provider == "cloned":
+        return None
 
     base_url = os.getenv("VOICE_STUDIO_URL", "").strip()
     api_key = os.getenv("VOICE_STUDIO_KEY", "").strip()
@@ -299,6 +381,9 @@ def synthesize_voice_studio_wav(text: str, language_code: str) -> bytes | None:
 
 def edge_tts_available(timeout: float = 1.5, cache_seconds: float = 15.0) -> bool:
     global _edge_tts_checked_at, _edge_tts_is_available
+    provider = os.getenv("ROBOT_TTS_PROVIDER", "auto").strip().lower()
+    if provider in {"cloned", "piper"}:
+        return False
     with _edge_tts_check_lock:
         now = time.monotonic()
         if _edge_tts_checked_at and now - _edge_tts_checked_at < cache_seconds:
@@ -330,6 +415,87 @@ def wav_has_audio(wav_path: str) -> bool:
         return False
 
 
+def _postprocess_wav(
+    wav_path: str,
+    pitch_shift_semitones: float,
+    gain: float,
+) -> None:
+    import librosa
+    import soundfile
+
+    audio, sample_rate = librosa.load(wav_path, sr=None, mono=True)
+    shifted = librosa.effects.pitch_shift(
+        audio,
+        sr=sample_rate,
+        n_steps=pitch_shift_semitones,
+    )
+    shifted *= gain
+    soundfile.write(
+        wav_path,
+        shifted.clip(-1.0, 1.0),
+        sample_rate,
+        subtype="PCM_16",
+    )
+
+
+def _postprocess_piper_wav(wav_path: str) -> None:
+    _postprocess_wav(
+        wav_path,
+        THAI_PIPER_PITCH_SHIFT_SEMITONES,
+        THAI_PIPER_POST_GAIN,
+    )
+
+
+def _match_reference_timbre(wav_path: str, reference_path: str) -> None:
+    import librosa
+    import numpy as np
+    import soundfile
+    from scipy.ndimage import gaussian_filter1d
+    from scipy.signal import butter, sosfiltfilt
+
+    if not reference_path or not os.path.exists(reference_path):
+        return
+    audio, sample_rate = librosa.load(wav_path, sr=22050, mono=True)
+    reference, _ = librosa.load(reference_path, sr=22050, mono=True)
+    if audio.size == 0 or reference.size == 0:
+        return
+
+    source_stft = librosa.stft(audio, n_fft=2048, hop_length=256)
+    reference_stft = librosa.stft(reference, n_fft=2048, hop_length=256)
+    source_magnitude = np.abs(source_stft)
+    reference_magnitude = np.abs(reference_stft)
+    source_envelope = gaussian_filter1d(
+        source_magnitude.mean(axis=1),
+        sigma=3.0,
+    )
+    reference_envelope = gaussian_filter1d(
+        reference_magnitude.mean(axis=1),
+        sigma=3.0,
+    )
+    ratio = reference_envelope / np.maximum(source_envelope, 1e-7)
+    ratio = np.clip(ratio, 0.55, 1.80)
+    matched = source_magnitude * ratio[:, np.newaxis]
+    matched_stft = matched * np.exp(1j * np.angle(source_stft))
+    matched_audio = librosa.istft(
+        matched_stft,
+        hop_length=256,
+        length=audio.size,
+    )
+    soft_filter = butter(
+        2,
+        THAI_PIPER_SOFT_CUTOFF_HZ / (sample_rate / 2),
+        btype="lowpass",
+        output="sos",
+    )
+    matched_audio = sosfiltfilt(soft_filter, matched_audio)
+    soundfile.write(
+        wav_path,
+        matched_audio.clip(-1.0, 1.0),
+        sample_rate,
+        subtype="PCM_16",
+    )
+
+
 def estimate_wav_timing(wav_path: str, text: str):
     try:
         with wave.open(wav_path, "rb") as wav_file:
@@ -351,7 +517,16 @@ def estimate_wav_timing(wav_path: str, text: str):
     return timings
 
 
-def synthesize_fallback_wav(text: str, wav_path: str, language_code: str) -> bool:
+def synthesize_fallback_wav(
+    text: str,
+    wav_path: str,
+    language_code: str,
+    length_scale: float = THAI_PIPER_LENGTH_SCALE,
+    noise_scale: float = THAI_PIPER_NOISE_SCALE,
+    noise_w_scale: float = THAI_PIPER_NOISE_W_SCALE,
+    volume: float = THAI_PIPER_VOLUME,
+    match_reference_timbre: bool = True,
+) -> bool:
     language_code = language_code.strip().lower().replace("_", "-")
     if language_code in ("thai", "thailand"):
         language_code = "th"
@@ -364,15 +539,25 @@ def synthesize_fallback_wav(text: str, wav_path: str, language_code: str) -> boo
         else os.getenv("PIPER_MODEL_EN")
     ) or os.getenv("PIPER_MODEL_PATH")
     if not piper_model and language_code == "th":
+        local_app_data = os.getenv("LOCALAPPDATA")
         local_data_dir = Path(
-            os.getenv("LOCALAPPDATA", str(Path.home() / ".local" / "share"))
+            local_app_data
+            if local_app_data
+            else Path.home() / ".local" / "share"
         )
-        piper_model = str(
+        male_model = (
+            local_data_dir
+            / "step_voice_llm"
+            / "voices"
+            / "th_TH-mms_male-medium.onnx"
+        )
+        legacy_model = (
             local_data_dir
             / "step_voice_llm"
             / "voices"
             / "th_TH-tsync2-medium.onnx"
         )
+        piper_model = str(male_model if male_model.is_file() else legacy_model)
 
     if piper_model and os.path.exists(piper_model):
         try:
@@ -390,8 +575,20 @@ def synthesize_fallback_wav(text: str, wav_path: str, language_code: str) -> boo
                     text,
                     wav_file,
                     syn_config=SynthesisConfig(
-                        length_scale=THAI_PIPER_LENGTH_SCALE,
+                        length_scale=length_scale,
+                        noise_scale=noise_scale,
+                        noise_w_scale=noise_w_scale,
                         sentence_silence=THAI_PIPER_SENTENCE_SILENCE,
+                        volume=volume,
+                    ),
+                )
+            _postprocess_piper_wav(wav_path)
+            if match_reference_timbre:
+                _match_reference_timbre(
+                    wav_path,
+                    os.getenv(
+                        "CLONED_REF_AUDIO",
+                        "",
                     ),
                 )
             if wav_has_audio(wav_path):
@@ -432,3 +629,14 @@ def synthesize_fallback_wav(text: str, wav_path: str, language_code: str) -> boo
     except Exception as error:
         print(f"[TTS] pyttsx3 failed: {error}")
     return False
+
+
+def prewarm_fallback_tts() -> None:
+    """Warm the Thai Piper import and model in a background thread."""
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as wav_file:
+        wav_path = wav_file.name
+    try:
+        synthesize_fallback_wav("สวัสดีครับ", wav_path, "th")
+    finally:
+        if os.path.exists(wav_path):
+            os.remove(wav_path)
